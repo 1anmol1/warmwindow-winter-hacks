@@ -802,6 +802,13 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
             total_conflicts = sum(o["conflicts"] for o in outcomes)
 
             version, final_state = store.get_state(session_id, req.venue_id)
+            # Order by actual DynamoDB commit order (db_version) so Visitor #1 is genuinely
+            # the first request that won the conditional write; keep thread_id for transparency.
+            ordered_outcomes = sorted(outcomes, key=lambda o: o["db_version"])
+            for rank, item in enumerate(ordered_outcomes, start=1):
+                item["thread_id"] = item["worker"]
+                item["worker"] = rank
+
             return {
                 "session_id": session_id,
                 "venue_id": req.venue_id,
@@ -820,7 +827,7 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
                     "final_db_version": version,
                     "total_elapsed_ms": total_ms,
                 },
-                "outcomes": sorted(outcomes, key=lambda o: o["worker"]),
+                "outcomes": ordered_outcomes,
                 "state": serialize_state_view(final_state),
             }
         except ValueError as exc:
