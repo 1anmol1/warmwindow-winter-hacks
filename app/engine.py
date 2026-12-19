@@ -780,15 +780,22 @@ def prepare_single_seat_scenario(
     slot = next((sl for sl in state["slots"] if sl["time"] == slot_time), None)
     if not slot:
         raise ValueError(f"Window {slot_time} not found.")
-    # Cancel active bookings in this target seat category for this slot only
+    # Cancel stale active bookings in this target seat category for this slot only,
+    # plus stale waiting entries from prior Race Lab runs so waitlist counts stay exact.
     for b in state["bookings"]:
-        if (
+        is_target_occupied = (
             b["status"] in ACTIVE_OCCUPYING_STATUSES
             and b["slot"] == slot_time
             and b["seat_type"] == seat_type
-        ):
+        )
+        is_stale_race_waiter = (
+            b["status"] == "waiting"
+            and b["seat_type"] == seat_type
+            and b.get("earliest_arrival") == slot_time
+        )
+        if is_target_occupied or is_stale_race_waiter:
             b["status"] = "cancelled"
-            b["released_from_slot"] = slot_time
+            b["released_from_slot"] = slot_time if is_target_occupied else None
             b["slot"] = None
             b["updated_at"] = now_utc_iso()
     if seat_type == "accessible":
@@ -806,19 +813,29 @@ def prepare_single_seat_scenario(
 
 
 def compute_analytics(state: Dict[str, Any]) -> Dict[str, Any]:
-    """Derive honest real-time analytics strictly from recorded application state."""
+    """Derive honest real-time analytics strictly from recorded application state.
+
+    Sums per-slot remaining and occupancy directly so headline cards always
+    match the exact numbers shown in the per-slot capacity bars.
+    """
     total_standard = sum(max(0, sl["standard_total"] - sl.get("unavailable_standard", 0)) for sl in state["slots"])
     total_accessible = sum(max(0, sl["accessible_total"] - sl.get("unavailable_accessible", 0)) for sl in state["slots"])
     total_companion = sum(max(0, sl["companion_total"] - sl.get("unavailable_companion", 0)) for sl in state["slots"])
     total_cap = total_standard + total_accessible + total_companion
 
     used_std = used_acc = used_comp = 0
+    free_std = free_acc = free_comp = 0
     for sl in state["slots"]:
         occ = slot_occupancy(state, sl["time"])
+        rem = slot_remaining(state, sl)
         used_std += occ["standard"]
         used_acc += occ["accessible"]
         used_comp += occ["companion"]
+        free_std += rem["standard"]
+        free_acc += rem["accessible"]
+        free_comp += rem["companion"]
     total_used = used_std + used_acc + used_comp
+    total_free = free_std + free_acc + free_comp
 
     waiting_count = sum(1 for b in state["bookings"] if b["status"] == "waiting")
     checked_in_count = sum(1 for b in state["bookings"] if b["status"] == "checked_in")
@@ -830,13 +847,13 @@ def compute_analytics(state: Dict[str, Any]) -> Dict[str, Any]:
         "capacity": {
             "total": total_cap,
             "occupied": total_used,
-            "available": max(0, total_cap - total_used),
+            "available": total_free,
             "utilization_pct": round((100.0 * total_used / total_cap), 1) if total_cap else 0.0,
-            "standard_free": max(0, total_standard - used_std),
+            "standard_free": free_std,
             "standard_total": total_standard,
-            "accessible_free": max(0, total_accessible - used_acc),
+            "accessible_free": free_acc,
             "accessible_total": total_accessible,
-            "companion_free": max(0, total_companion - used_comp),
+            "companion_free": free_comp,
             "companion_total": total_companion,
         },
         "queue": {

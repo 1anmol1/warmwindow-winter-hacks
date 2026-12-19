@@ -563,3 +563,36 @@ def test_lookup_and_manage_across_midnight_date_rollover(test_env):
     )
     assert cn.status_code == 200
     assert cn.json()["booking"]["status"] == "cancelled"
+
+
+def test_seat_counts_confirmed_and_waitlist_always_match():
+    from app.engine import compute_analytics, serialize_state_view
+
+    s = seed_state("pune-pension", scenario="waitlist_promotion")
+    view = serialize_state_view(s)
+    cap = view["analytics"]["capacity"]
+
+    # Headline free counts MUST equal the exact sum of per-slot remaining counts
+    assert cap["standard_free"] == sum(sl["remaining"]["standard"] for sl in view["slots"])
+    assert cap["accessible_free"] == sum(sl["remaining"]["accessible"] for sl in view["slots"])
+    assert cap["companion_free"] == sum(sl["remaining"]["companion"] for sl in view["slots"])
+    assert cap["available"] == cap["standard_free"] + cap["accessible_free"] + cap["companion_free"]
+    assert cap["occupied"] + cap["available"] == cap["total"]
+
+    # Reserve final accessible seat + 2 waitlisted requests, verify queue counts match
+    r1, _, _ = reserve(s, "10:15", "accessible", preferred_slot="10:15")
+    reserve(s, "10:15", "accessible", preferred_slot="10:15")
+    reserve(s, "10:15", "accessible", preferred_slot="10:15")
+    a = compute_analytics(s)
+    view_after = serialize_state_view(s)
+    assert r1["status"] == "confirmed" and r1["slot"] == "10:15"
+    assert next(sl for sl in view_after["slots"] if sl["time"] == "10:15")["remaining"]["accessible"] == 0
+    assert a["capacity"]["accessible_free"] == sum(sl["remaining"]["accessible"] for sl in view_after["slots"])
+    assert a["queue"]["waiting"] == 2
+    assert a["queue"]["confirmed"] == sum(1 for b in s["bookings"] if b["status"] == "confirmed")
+
+    # Re-arming the Race Lab clears stale waiting entries for that slot + category
+    prepare_single_seat_scenario(s, "10:15", "accessible")
+    a2 = compute_analytics(s)
+    assert a2["queue"]["waiting"] == 0
+    assert next(sl for sl in serialize_state_view(s)["slots"] if sl["time"] == "10:15")["remaining"]["accessible"] == 1

@@ -73,6 +73,18 @@ export function ReserveView({
     version: number
   } | null>(null)
   const confirmRef = useRef<HTMLDivElement | null>(null)
+  // Synchronous ref guard prevents rapid multi-clicks before React disables the button.
+  const inFlightRef = useRef(false)
+  // Stable idempotency key per booking attempt so retries/parallel submits return the same pass.
+  const idemKeyRef = useRef<string>('')
+
+  const newIdemKey = () =>
+    `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+  // Reset idempotency key whenever the visitor changes booking parameters.
+  useEffect(() => {
+    idemKeyRef.current = newIdemKey()
+  }, [selectedVenueId, earliest, preferredSlot, seatType, withCompanion, bookedBy])
 
   // Keep earliest arrival valid when venue/slots change
   useEffect(() => {
@@ -127,6 +139,7 @@ export function ReserveView({
 
   async function handleReserve(e: React.FormEvent) {
     e.preventDefault()
+    if (inFlightRef.current) return
     if (!state || !earliest) {
       const msg = 'Choose a venue and arrival time first.'
       setError(msg)
@@ -139,11 +152,13 @@ export function ReserveView({
       announce(msg, 'err')
       return
     }
+    inFlightRef.current = true
     setError(null)
     setSubmitting(true)
     try {
       const targetSlot = preferredSlot || rec?.recommended_slot || earliest
-      const idempotencyKey = `web-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      const idempotencyKey = idemKeyRef.current || newIdemKey()
+      idemKeyRef.current = idempotencyKey
       const res = await api.createReservation({
         venue_id: selectedVenueId,
         earliest_arrival: earliest,
@@ -180,12 +195,15 @@ export function ReserveView({
         res.booking.status === 'confirmed'
           ? `Confirmed ${res.booking.ref} for ${res.booking.slot} IST.`
           : `Added ${res.booking.ref} to waitlist.`
+      // Rotate the key after a confirmed response so an intentional second booking works normally.
+      idemKeyRef.current = newIdemKey()
       announce(msg, 'ok')
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not complete reservation.'
       setError(msg)
       announce(msg, 'err')
     } finally {
+      inFlightRef.current = false
       setSubmitting(false)
     }
   }
@@ -204,6 +222,14 @@ export function ReserveView({
         <CheckCircle2 size={13} /> Normal winter mode
       </span>
     )
+
+  const preferredIsOpen = Boolean(
+    preferredSlot &&
+      rec?.candidates.some((c) => c.time === preferredSlot && c.compatible),
+  )
+  const buttonTargetSlot = preferredIsOpen
+    ? preferredSlot
+    : rec?.recommended_slot || null
 
   return (
     <div className="stack-lg">
@@ -326,7 +352,8 @@ export function ReserveView({
             </span>
             <strong className="metric-value">{state.analytics.queue.waiting}</strong>
             <span className="metric-sub">
-              {state.analytics.lifecycle.total_promoted} auto-promoted this session
+              {state.analytics.queue.confirmed + state.analytics.queue.checked_in} active ·{' '}
+              {state.analytics.lifecycle.total_promoted} promoted
             </span>
           </div>
         </section>
@@ -538,8 +565,8 @@ export function ReserveView({
               >
                 {submitting
                   ? 'Saving atomically…'
-                  : rec?.recommended_slot
-                    ? `${t.confirmSeat} (${preferredSlot || rec.recommended_slot} IST)`
+                  : buttonTargetSlot
+                    ? `${t.confirmSeat} (${buttonTargetSlot} IST)`
                     : t.joinWaitlist}
                 <ArrowRight size={17} />
               </button>
