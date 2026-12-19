@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Accessibility,
   CalendarCheck,
+  CheckCircle2,
   Database,
   FlaskConical,
   Sliders,
   Ticket,
   Type,
+  X,
 } from 'lucide-react'
 import { api } from './lib/api'
 import { COPY } from './lib/i18n'
@@ -33,6 +35,8 @@ export function App() {
   const [slowStart, setSlowStart] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
+  const [toast, setToast] = useState<string | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
 
   const t = COPY[lang]
 
@@ -98,13 +102,31 @@ export function App() {
   function handleSelectVenue(id: string) {
     setVenueId(id)
     setLoading(true)
+    const found = meta?.venues.find((v) => v.id === id)
+    if (found) announce(`Switched to ${found.short_name} (${found.city}).`)
     loadVenue(id)
   }
 
   function announce(msg: string) {
     setAnnouncement('')
     window.setTimeout(() => setAnnouncement(msg), 20)
+    setToast(msg)
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current)
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 4500)
   }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+    }
+  }, [])
 
   const navItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
     { id: 'reserve', label: t.navReserve, icon: <CalendarCheck size={15} /> },
@@ -183,7 +205,17 @@ export function App() {
               title="Visitor booking flow is translated; coordinator and demo tabs are English"
               className="lang-select"
               value={lang}
-              onChange={(e) => setLang(e.target.value as Language)}
+              onChange={(e) => {
+                const next = e.target.value as Language
+                setLang(next)
+                announce(
+                  next === 'hi'
+                    ? 'Booking flow switched to Hindi.'
+                    : next === 'mr'
+                      ? 'Booking flow switched to Marathi.'
+                      : 'Language switched to English.',
+                )
+              }}
             >
               <option value="en">English</option>
               <option value="hi">हिन्दी (Booking)</option>
@@ -193,7 +225,11 @@ export function App() {
               type="button"
               className={`a11y-toggle ${seniorMode ? 'active' : ''}`}
               aria-pressed={seniorMode}
-              onClick={() => setSeniorMode((v) => !v)}
+              onClick={() => {
+                const next = !seniorMode
+                setSeniorMode(next)
+                announce(next ? 'Large text mode turned ON.' : 'Large text mode turned OFF.')
+              }}
               title="Increase text size, contrast and button hit targets"
             >
               {seniorMode ? <Accessibility size={15} /> : <Type size={15} />}
@@ -315,6 +351,27 @@ export function App() {
           </div>
         </div>
       </footer>
+
+      {toast && (
+        <div className="floating-toast no-print" role="status" aria-live="polite">
+          <CheckCircle2 size={18} className="floating-toast-icon" aria-hidden="true" />
+          <span className="floating-toast-text">{toast}</span>
+          <button
+            type="button"
+            className="floating-toast-close"
+            aria-label="Dismiss update"
+            onClick={() => {
+              if (toastTimerRef.current !== null) {
+                window.clearTimeout(toastTimerRef.current)
+                toastTimerRef.current = null
+              }
+              setToast(null)
+            }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
     </>
   )
 }
