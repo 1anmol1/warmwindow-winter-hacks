@@ -17,7 +17,7 @@ interface DemoLabViewProps {
   state: VenueStateView | null
   storageLabel: string
   onStateChange: (s: VenueStateView) => void
-  announce: (msg: string) => void
+  announce: (msg: string, kind?: 'ok' | 'err') => void
 }
 
 export function DemoLabView({
@@ -58,9 +58,11 @@ export function DemoLabView({
       onStateChange(res.state)
       const note = 'Demo reset: 10:15 IST holds the final accessible seat for the morning.'
       setLastOutcome(note)
-      announce(note)
+      announce('Demo reset (10:15 IST is the final seat).')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Reset failed.')
+      const text = err instanceof Error ? err.message : 'Reset failed.'
+      setError(text)
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -104,7 +106,11 @@ export function DemoLabView({
           ? `What just happened: ${res.booking.ref} took the last accessible seat at 10:15 IST. Zero accessible seats remain in that window.`
           : `What just happened: ${res.booking.ref} was placed on the waitlist because 10:15 IST was already full.`
       setLastOutcome(note)
-      announce(note)
+      announce(
+        res.booking.status === 'confirmed'
+          ? `Step 1: Reserved ${res.booking.ref} at 10:15 IST.`
+          : `Step 1: ${res.booking.ref} waitlisted.`,
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Step 1 failed.')
     } finally {
@@ -133,7 +139,11 @@ export function DemoLabView({
           ? `What just happened: 10:15 IST stayed protected — ${res.booking.ref} joined the waiting list instead of double-booking the seat.`
           : `What just happened: ${res.booking.ref} was moved safely to ${res.booking.slot} IST instead of double-booking 10:15.`
       setLastOutcome(note)
-      announce(note)
+      announce(
+        res.booking.status === 'waiting'
+          ? `Step 2: ${res.booking.ref} added to waitlist.`
+          : `Step 2: ${res.booking.ref} moved to ${res.booking.slot} IST.`,
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Step 2 failed.')
     } finally {
@@ -160,7 +170,11 @@ export function DemoLabView({
       setPromotedNote(msg)
       setStep(3)
       setLastOutcome(`What just happened: Releasing ${firstRef.ref} immediately opened the seat, and ${msg}`)
-      announce(msg)
+      announce(
+        res.promoted.length > 0
+          ? `Released ${firstRef.ref}; promoted ${res.promoted[0].ref}.`
+          : `Released ${firstRef.ref}.`,
+      )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Step 3 failed.')
     } finally {
@@ -183,8 +197,9 @@ export function DemoLabView({
       onStateChange(res.state)
       announce(
         res.invariant_passed
-          ? `Concurrency test passed: 1 confirmed at ${raceSlot}, ${res.summary.waitlisted} waitlisted, ${res.summary.total_conditional_conflicts} conflicts resolved.`
-          : 'Unexpected concurrency outcome — inspect worker results.',
+          ? `Race passed: 1 won ${raceSlot}, ${res.summary.waitlisted} waitlisted.`
+          : 'Unexpected race result — check table.',
+        res.invariant_passed ? 'ok' : 'err',
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Concurrency test failed.')
@@ -351,7 +366,11 @@ export function DemoLabView({
             type="button"
             className="btn btn-secondary btn-sm"
             aria-expanded={showTech}
-            onClick={() => setShowTech((v) => !v)}
+            onClick={() => {
+              const next = !showTech
+              setShowTech(next)
+              announce(next ? 'Showing technical details.' : 'Technical details hidden.')
+            }}
           >
             {showTech ? 'Hide technical details' : 'Show technical details'}
           </button>

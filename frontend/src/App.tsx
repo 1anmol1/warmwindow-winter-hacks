@@ -35,7 +35,7 @@ export function App() {
   const [slowStart, setSlowStart] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null)
   const toastTimerRef = useRef<number | null>(null)
 
   const t = COPY[lang]
@@ -107,17 +107,18 @@ export function App() {
     loadVenue(id)
   }
 
-  function announce(msg: string) {
+  function announce(msg: string, kind: 'ok' | 'err' = 'ok') {
+    const oneLine = msg.replace(/\s+/g, ' ').trim()
     setAnnouncement('')
-    window.setTimeout(() => setAnnouncement(msg), 20)
-    setToast(msg)
+    window.setTimeout(() => setAnnouncement(oneLine), 20)
+    setToast({ msg: oneLine, kind })
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current)
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null)
       toastTimerRef.current = null
-    }, 4500)
+    }, 3600)
   }
 
   useEffect(() => {
@@ -191,7 +192,10 @@ export function App() {
                 type="button"
                 className={`nav-tab ${tab === item.id ? 'active' : ''}`}
                 aria-current={tab === item.id ? 'page' : undefined}
-                onClick={() => setTab(item.id)}
+                onClick={() => {
+                  setTab(item.id)
+                  announce(`Opened ${item.label}.`)
+                }}
               >
                 {item.icon}
                 <span>{item.label}</span>
@@ -353,9 +357,13 @@ export function App() {
       </footer>
 
       {toast && (
-        <div className="floating-toast no-print" role="status" aria-live="polite">
-          <CheckCircle2 size={18} className="floating-toast-icon" aria-hidden="true" />
-          <span className="floating-toast-text">{toast}</span>
+        <div
+          className={`floating-toast ${toast.kind === 'err' ? 'is-err' : ''} no-print`}
+          role="status"
+          aria-live="polite"
+        >
+          <CheckCircle2 size={16} className="floating-toast-icon" aria-hidden="true" />
+          <span className="floating-toast-text">{toast.msg}</span>
           <button
             type="button"
             className="floating-toast-close"
@@ -368,7 +376,7 @@ export function App() {
               setToast(null)
             }}
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
       )}

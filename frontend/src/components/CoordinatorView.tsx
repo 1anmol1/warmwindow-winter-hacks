@@ -19,7 +19,7 @@ interface CoordinatorViewProps {
   passcodeConfigured: boolean
   onStateChange: (s: VenueStateView) => void
   onRefresh: () => void
-  announce: (msg: string) => void
+  announce: (msg: string, kind?: 'ok' | 'err') => void
 }
 
 export function CoordinatorView({
@@ -92,6 +92,7 @@ export function CoordinatorView({
     setAuthed(false)
     setAuthNote(null)
     setAuditItems([])
+    announce('Signed out of Coordinator.')
   }
 
   async function runAction(ref: string, action: 'check_in' | 'complete' | 'cancel' | 'no_show' | 'expire') {
@@ -105,11 +106,17 @@ export function CoordinatorView({
           ? ` Auto-promoted: ${res.promoted.map((p) => `${p.ref}→${p.slot}`).join(', ')}.`
           : ''
       setMsg({ type: 'ok', text: `${ref} updated (${action.replace('_', ' ')}).${promo}` })
+      announce(
+        res.promoted.length > 0
+          ? `${ref} ${action.replace('_', ' ')}; promoted ${res.promoted[0].ref}.`
+          : `${ref} marked ${action.replace('_', ' ')}.`,
+      )
       loadAudit()
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Action failed.'
       if (text.toLowerCase().includes('authorization')) setAuthed(false)
       setMsg({ type: 'err', text })
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -122,9 +129,12 @@ export function CoordinatorView({
       const res = await api.coordinatorVenue({ venue_id: venueId, winter_mode: mode })
       onStateChange(res.state)
       setMsg({ type: 'ok', text: `Winter mode updated to ${mode.replace('_', ' ')}.` })
+      announce(`Winter mode: ${mode.replace('_', ' ')}.`)
       loadAudit()
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Update failed.' })
+      const text = err instanceof Error ? err.message : 'Update failed.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -141,8 +151,11 @@ export function CoordinatorView({
       })
       onStateChange(res.state)
       setMsg({ type: 'ok', text: isOpen ? 'Venue reopened.' : 'Venue paused for new bookings.' })
+      announce(isOpen ? 'Venue reopened.' : 'Venue paused.')
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Update failed.' })
+      const text = err instanceof Error ? err.message : 'Update failed.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -159,8 +172,11 @@ export function CoordinatorView({
       })
       onStateChange(res.state)
       setMsg({ type: 'ok', text: 'Arrival instructions and grace period saved.' })
+      announce('Arrival instructions saved.')
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Could not save settings.' })
+      const text = err instanceof Error ? err.message : 'Could not save settings.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -173,8 +189,11 @@ export function CoordinatorView({
       const res = await api.coordinatorHours(venueId, startHour, endHour)
       onStateChange(res.state)
       setMsg({ type: 'ok', text: `Operating hours updated to ${startHour}:00–${endHour}:00 IST.` })
+      announce(`Hours set to ${startHour}:00–${endHour}:00 IST.`)
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Could not update hours.' })
+      const text = err instanceof Error ? err.message : 'Could not update hours.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -205,8 +224,11 @@ export function CoordinatorView({
       const res = await api.coordinatorSlot(payload)
       onStateChange(res.state)
       setMsg({ type: 'ok', text: `Updated maintenance hold for ${slotTime} IST (${category}).` })
+      announce(`Seat hold updated (${slotTime} IST).`)
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Hold update blocked.' })
+      const text = err instanceof Error ? err.message : 'Hold update blocked.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -293,10 +315,24 @@ export function CoordinatorView({
             {authNote && <p className="small muted">{authNote}</p>}
           </div>
           <div className="inline-row no-print">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                announce('Opening coordinator print sheet.')
+                window.print()
+              }}
+            >
               <Printer size={14} /> Print sheet
             </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                onRefresh()
+                announce('Queue refreshed.')
+              }}
+            >
               <RefreshCw size={14} /> Refresh
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={logout}>

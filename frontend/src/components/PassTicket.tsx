@@ -13,6 +13,7 @@ interface PassTicketProps {
   manageKey?: string | null
   instructions?: string
   downloadLabel?: string
+  onNotify?: (msg: string) => void
 }
 
 export function StatusBadge({ status }: { status: Booking['status'] }) {
@@ -50,6 +51,7 @@ export function PassTicket({
   manageKey,
   instructions,
   downloadLabel = 'Download ticket (SVG)',
+  onNotify,
 }: PassTicketProps) {
   const [qrUrl, setQrUrl] = useState<string>('')
   const [qrSvg, setQrSvg] = useState<string>('')
@@ -146,9 +148,11 @@ export function PassTicket({
     a.download = `warmwindow-${booking.ref}.svg`
     a.click()
     URL.revokeObjectURL(url)
+    onNotify?.(`Downloaded ${booking.ref} ticket with QR.`)
   }
 
   function printOnlyPass() {
+    onNotify?.(`Printing pass ${booking.ref}.`)
     setIsPrintTarget(true)
     document.body.classList.add('printing-pass')
     const cleanup = () => {

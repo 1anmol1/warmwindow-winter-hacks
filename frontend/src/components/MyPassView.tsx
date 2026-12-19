@@ -11,7 +11,7 @@ interface MyPassViewProps {
   selectedVenueId: string
   state: VenueStateView | null
   onStateChange: (s: VenueStateView) => void
-  announce: (msg: string) => void
+  announce: (msg: string, kind?: 'ok' | 'err') => void
 }
 
 export function MyPassView({
@@ -70,9 +70,11 @@ export function MyPassView({
       updatePassStatusLocal(res.booking.ref, res.booking.status, res.booking.slot)
       setSavedPasses(loadSavedPasses())
       setMsg({ type: 'ok', text: `Loaded live status for ${res.booking.ref}.` })
+      announce(`Loaded pass ${res.booking.ref}.`)
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Lookup failed.'
       setMsg({ type: 'err', text })
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -171,8 +173,15 @@ export function MyPassView({
             ? `Rescheduled to ${res.booking.slot} IST.`
             : `No seat free at ${newEarliest} IST — moved to waitlist.`,
       })
+      announce(
+        res.booking.status === 'confirmed'
+          ? `Moved ${res.booking.ref} to ${res.booking.slot} IST.`
+          : `Moved ${res.booking.ref} to waitlist.`,
+      )
     } catch (err) {
-      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Reschedule failed.' })
+      const text = err instanceof Error ? err.message : 'Reschedule failed.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
     } finally {
       setBusy(false)
     }
@@ -291,6 +300,7 @@ export function MyPassView({
             venueName={activePass.venueName}
             instructions={activePass.instructions}
             downloadLabel={t.downloadTicket}
+            onNotify={(m) => announce(m, 'ok')}
           />
 
           {activePass.booking.status === 'waiting' && (

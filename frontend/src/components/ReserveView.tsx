@@ -39,7 +39,7 @@ interface ReserveViewProps {
   onStateChange: (s: VenueStateView) => void
   onRefresh: () => void
   onNavigate: (tab: TabId) => void
-  announce: (msg: string) => void
+  announce: (msg: string, kind?: 'ok' | 'err') => void
 }
 
 export function ReserveView({
@@ -161,13 +161,13 @@ export function ReserveView({
       })
       const msg =
         res.booking.status === 'confirmed'
-          ? `Confirmed ${res.booking.ref} at ${res.booking.slot} IST.`
-          : `Added ${res.booking.ref} to the waiting list from ${res.booking.earliest_arrival} IST.`
-      announce(msg)
+          ? `Confirmed ${res.booking.ref} for ${res.booking.slot} IST.`
+          : `Added ${res.booking.ref} to waitlist.`
+      announce(msg, 'ok')
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not complete reservation.'
       setError(msg)
-      announce(msg)
+      announce(msg, 'err')
     } finally {
       setSubmitting(false)
     }
@@ -326,7 +326,14 @@ export function ReserveView({
           </div>
           <div className="inline-row">
             {winterModeBadge}
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onRefresh}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                onRefresh()
+                announce('Capacity refreshed.')
+              }}
+            >
               <RefreshCw size={14} /> Refresh
             </button>
           </div>
@@ -550,6 +557,7 @@ export function ReserveView({
                   manageKey={confirmation.manageKey}
                   instructions={state.arrival_instructions}
                   downloadLabel={t.downloadTicket}
+                  onNotify={(m) => announce(m, 'ok')}
                 />
               </div>
             )}
@@ -587,6 +595,7 @@ export function ReserveView({
                         setEarliest(sl.time)
                         setPreferredSlot(sl.time)
                       }
+                      announce(`Selected ${sl.time} IST window.`)
                     }}
                   >
                     <div>
