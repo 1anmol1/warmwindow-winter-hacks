@@ -5,16 +5,20 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
 
 # Local databases & env
+*.db
 *.sqlite
 *.sqlite3
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # Frontend
 frontend/node_modules/
@@ -28,6 +32,30 @@ test-results/
 dynamodb-local-metadata.json
 .aws-sam/
 
+# Local-only notes, drafts, scripts & recordings (NEVER pushed)
+_local/
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.zip
+*.tar.gz
+*.jar
+
+# AI-agent / scratch artifacts
+.gemini/
+.antigravity/
+.cursor/
+.claude/
+GEMINI.md
+AGENTS.md
+implementation_plan.md
+task.md
+walkthrough.md
+
 # OS / editors
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
 *.log
