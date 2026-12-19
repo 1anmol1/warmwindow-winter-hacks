@@ -38,6 +38,7 @@ export function MyPassView({
     venueName: string
     venueId: string
     dateIst: string
+    availableSlots: string[]
     instructions: string
     waitPosition: number | null
     visitorToken: string
@@ -47,9 +48,25 @@ export function MyPassView({
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err' | 'warn'; text: string } | null>(null)
 
+  const slotOptions = activePass?.availableSlots?.length
+    ? activePass.availableSlots
+    : state?.slots.map((s) => s.time) || ['09:00', '09:15', '09:30', '09:45', '10:00', '10:15', '10:30', '10:45', '11:00', '11:15']
+
   useEffect(() => {
     setSavedPasses(loadSavedPasses())
   }, [state])
+
+  // Always keep newEarliest synced to a valid slot inside the booking's actual DB partition.
+  useEffect(() => {
+    if (!slotOptions.length) return
+    if (!slotOptions.includes(newEarliest)) {
+      const preferred =
+        (activePass?.booking.slot && slotOptions.includes(activePass.booking.slot)
+          ? activePass.booking.slot
+          : null) || slotOptions[0]
+      setNewEarliest(preferred)
+    }
+  }, [activePass?.booking.ref, slotOptions.join(',')])
 
   async function doLookup(
     venueId: string,
@@ -68,16 +85,26 @@ export function MyPassView({
         visitor_token: visitorToken,
         date_ist: dateIst,
       })
+      const returnedSlots = res.available_slots?.length
+        ? res.available_slots
+        : state?.slots.map((s) => s.time) || []
       setActivePass({
         booking: res.booking,
         venueName: res.venue.name,
         venueId: res.venue.id,
         dateIst: res.date_ist,
+        availableSlots: returnedSlots,
         instructions: res.arrival_instructions,
         waitPosition: res.wait_position_in_category,
         visitorToken: res.visitor_token,
         manageKey,
       })
+      if (returnedSlots.length) {
+        setNewEarliest(
+          (res.booking.slot && returnedSlots.includes(res.booking.slot) ? res.booking.slot : null) ||
+            returnedSlots[0],
+        )
+      }
       savePassLocal({
         ref: res.booking.ref,
         venue_id: res.venue.id,
@@ -107,6 +134,12 @@ export function MyPassView({
   async function handleFormLookup(e: React.FormEvent) {
     e.preventDefault()
     const refNorm = lookupRef.trim().toUpperCase()
+    if (!refNorm) {
+      const text = 'Enter your WW- reservation reference first.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
+      return
+    }
     const saved = savedPasses.find((p) => p.ref === refNorm)
     const targetVenue = saved?.venue_id || lookupVenue
     const keyToUse = lookupKey.trim() || saved?.manage_key || undefined
@@ -176,19 +209,27 @@ export function MyPassView({
 
   async function handleReschedule() {
     if (!activePass) return
+    const target = slotOptions.includes(newEarliest) ? newEarliest : slotOptions[0]
+    if (!target) {
+      const text = 'No valid arrival windows available for this pass.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
+      return
+    }
     setBusy(true)
     setMsg(null)
     try {
       const res = await api.rescheduleReservation({
         venue_id: activePass.venueId,
         ref: activePass.booking.ref,
-        new_earliest_arrival: newEarliest,
+        new_earliest_arrival: target,
         visitor_token: activePass.visitorToken,
         manage_key: activePass.manageKey || undefined,
         date_ist: activePass.dateIst,
       })
       if (activePass.venueId === selectedVenueId) onStateChange(res.state)
-      setActivePass({ ...activePass, booking: res.booking })
+      const nextSlots = res.available_slots?.length ? res.available_slots : activePass.availableSlots
+      setActivePass({ ...activePass, booking: res.booking, availableSlots: nextSlots })
       updatePassStatusLocal(res.booking.ref, res.booking.status, res.booking.slot)
       savePassLocal({
         ref: res.booking.ref,
@@ -209,7 +250,7 @@ export function MyPassView({
         text:
           res.booking.status === 'confirmed'
             ? `Rescheduled to ${res.booking.slot} IST.`
-            : `No seat free at ${newEarliest} IST — moved to waitlist.`,
+            : `No seat free at ${target} IST — moved to waitlist.`,
       })
       announce(
         res.booking.status === 'confirmed'
@@ -225,8 +266,6 @@ export function MyPassView({
     }
   }
 
-  const slotOptions = state?.slots.map((s) => s.time) || ['09:00', '09:30', '10:00', '10:15', '10:30', '11:00']
-
   return (
     <div className="stack-lg mt-2">
       <div className="grid-2">
@@ -237,7 +276,7 @@ export function MyPassView({
               Only the reference holder with the signed device token or manage key can view and modify a pass.
             </p>
           </div>
-          <form className="stack-sm" onSubmit={handleFormLookup}>
+          <form className="stack-sm" onSubmit={handleFormLookup} noValidate>
             <div className="field">
               <label htmlFor="lookup-venue">Venue</label>
               <select
@@ -261,7 +300,6 @@ export function MyPassView({
                 placeholder="WW-XXXXXXXX"
                 value={lookupRef}
                 onChange={(e) => setLookupRef(e.target.value)}
-                required
               />
             </div>
             <div className="field">

@@ -122,7 +122,18 @@ export function ReserveView({
 
   async function handleReserve(e: React.FormEvent) {
     e.preventDefault()
-    if (!state) return
+    if (!state || !earliest) {
+      const msg = 'Choose a venue and arrival time first.'
+      setError(msg)
+      announce(msg, 'err')
+      return
+    }
+    if (!state.slots.some((s) => s.time === earliest)) {
+      const msg = 'Selected arrival time is outside current hours. Pick another window.'
+      setError(msg)
+      announce(msg, 'err')
+      return
+    }
     setError(null)
     setSubmitting(true)
     try {

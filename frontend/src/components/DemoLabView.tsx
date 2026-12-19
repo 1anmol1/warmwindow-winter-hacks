@@ -184,12 +184,21 @@ export function DemoLabView({
   }
 
   async function runRace() {
+    const validTimes = state?.slots.map((s) => s.time) || []
+    const targetSlot = validTimes.includes(raceSlot) ? raceSlot : validTimes[0]
+    if (!targetSlot) {
+      const text = 'No operating windows available for this venue.'
+      setError(text)
+      announce(text, 'err')
+      return
+    }
+    if (targetSlot !== raceSlot) setRaceSlot(targetSlot)
     setLabRunning(true)
     setError(null)
     try {
       const res = await api.runConcurrencyLab({
         venue_id: venueId,
-        slot_time: raceSlot,
+        slot_time: targetSlot,
         seat_type: raceSeat,
         request_count: raceCount,
         prepare_single_seat: true,

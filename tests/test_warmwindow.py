@@ -553,6 +553,7 @@ def test_lookup_and_manage_across_midnight_date_rollover(test_env):
     assert lk.status_code == 200
     assert lk.json()["date_ist"] == yesterday
     assert lk.json()["booking"]["ref"] == b["ref"]
+    assert "10:15" in lk.json()["available_slots"]
 
     # Cancel using returned visitor_token succeeds against yesterday's partition!
     cn = client.post(

@@ -144,6 +144,7 @@ export const api = {
     apiFetch<{
       booking: Booking
       date_ist: string
+      available_slots?: string[]
       wait_position_in_category: number | null
       venue: VenueStateView['venue']
       arrival_instructions: string
@@ -175,7 +176,13 @@ export const api = {
     visitor_token?: string
     date_ist?: string
   }) =>
-    apiFetch<{ booking: Booking; date_ist: string; promoted: Booking[]; state: VenueStateView }>(
+    apiFetch<{
+      booking: Booking
+      date_ist: string
+      available_slots?: string[]
+      promoted: Booking[]
+      state: VenueStateView
+    }>(
       '/api/reservations/reschedule',
       {
         method: 'POST',

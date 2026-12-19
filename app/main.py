@@ -438,6 +438,7 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
         return {
             "booking": public_booking(booking),
             "date_ist": found_date,
+            "available_slots": [sl["time"] for sl in state.get("slots", [])],
             "wait_position_in_category": wait_position,
             "venue": get_venue_meta(venue_id),
             "arrival_instructions": state.get("arrival_instructions"),
@@ -504,6 +505,7 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
             return {
                 "booking": public_booking(booking),
                 "date_ist": found_date,
+                "available_slots": [sl["time"] for sl in state.get("slots", [])],
                 "promoted": [public_booking(p) for p in promoted],
                 "state": serialize_state_view(state),
             }

@@ -72,10 +72,16 @@ export function CoordinatorView({
   }
 
   async function login(mode: 'demo_session' | 'passcode') {
+    if (mode === 'passcode' && !passcode.trim()) {
+      const text = 'Enter the coordinator passcode first.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
+      return
+    }
     setBusy(true)
     setMsg(null)
     try {
-      const res = await api.coordinatorLogin(mode, mode === 'passcode' ? passcode : undefined)
+      const res = await api.coordinatorLogin(mode, mode === 'passcode' ? passcode.trim() : undefined)
       setCoordinatorToken(res.token)
       setAuthed(true)
       setAuthNote(res.note || 'Authenticated as coordinator.')
@@ -162,12 +168,24 @@ export function CoordinatorView({
   }
 
   async function saveInstructions() {
+    if (instructions.trim().length < 4) {
+      const text = 'Enter at least 4 characters for arrival instructions.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
+      return
+    }
+    if (!Number.isFinite(grace) || grace < 5 || grace > 60) {
+      const text = 'Grace period must be between 5 and 60 minutes.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
+      return
+    }
     setBusy(true)
     setMsg(null)
     try {
       const res = await api.coordinatorVenue({
         venue_id: venueId,
-        arrival_instructions: instructions,
+        arrival_instructions: instructions.trim(),
         grace_period_minutes: grace,
       })
       onStateChange(res.state)
@@ -183,6 +201,12 @@ export function CoordinatorView({
   }
 
   async function applyHours() {
+    if (endHour <= startHour) {
+      const text = 'Closing hour must be after opening hour.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
+      return
+    }
     setBusy(true)
     setMsg(null)
     try {
