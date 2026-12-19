@@ -1,0 +1,437 @@
+import { useState } from 'react'
+import {
+  CheckCircle2,
+  FlaskConical,
+  Play,
+  RotateCcw,
+  ShieldAlert,
+  Sparkles,
+  Zap,
+} from 'lucide-react'
+import { api, clearPassesForVenueLocal, formatIstTime, savePassLocal } from '../lib/api'
+import type { ConcurrencyLabResult, VenueStateView } from '../types'
+import { StatusBadge } from './PassTicket'
+
+interface DemoLabViewProps {
+  venueId: string
+  state: VenueStateView | null
+  storageLabel: string
+  onStateChange: (s: VenueStateView) => void
+  announce: (msg: string) => void
+}
+
+export function DemoLabView({
+  venueId,
+  state,
+  storageLabel,
+  onStateChange,
+  announce,
+}: DemoLabViewProps) {
+  const [step, setStep] = useState(0)
+  const [firstRef, setFirstRef] = useState<{ ref: string; manageKey: string | null; token: string } | null>(null)
+  const [secondRef, setSecondRef] = useState<string | null>(null)
+  const [promotedNote, setPromotedNote] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // Concurrency race lab state
+  const [raceCount, setRaceCount] = useState(6)
+  const [raceSeat, setRaceSeat] = useState<'accessible' | 'standard'>('accessible')
+  const [raceSlot, setRaceSlot] = useState('10:15')
+  const [labResult, setLabResult] = useState<ConcurrencyLabResult | null>(null)
+  const [labRunning, setLabRunning] = useState(false)
+
+  async function resetScenario() {
+    setBusy(true)
+    setError(null)
+    setPromotedNote(null)
+    setFirstRef(null)
+    setSecondRef(null)
+    setStep(0)
+    setLabResult(null)
+    try {
+      const res = await api.resetDemo(venueId, 'last_accessible')
+      clearPassesForVenueLocal(venueId)
+      onStateChange(res.state)
+      announce('Isolated demo session reset with 1 accessible seat open at 10:15 IST.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Reset failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function step1ReserveLastSeat() {
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await api.createReservation({
+        venue_id: venueId,
+        earliest_arrival: '10:15',
+        preferred_slot: '10:15',
+        seat_type: 'accessible',
+        with_companion: false,
+        travel_buffer_minutes: 10,
+        booked_by: 'self',
+      })
+      onStateChange(res.state)
+      setFirstRef({ ref: res.booking.ref, manageKey: res.manage_key, token: res.visitor_token })
+      savePassLocal({
+        ref: res.booking.ref,
+        venue_id: venueId,
+        venue_name: res.state.venue.name,
+        manage_key: res.manage_key,
+        visitor_token: res.visitor_token,
+        slot: res.booking.slot,
+        seat_type: res.booking.seat_type,
+        with_companion: false,
+        status: res.booking.status,
+        earliest_arrival: res.booking.earliest_arrival,
+        created_at: res.booking.created_at,
+      })
+      setStep(1)
+      announce(`Step 1 done: ${res.booking.ref} reserved (${res.booking.status}).`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Step 1 failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function step2SecondVisitorWaitlist() {
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await api.createReservation({
+        venue_id: venueId,
+        earliest_arrival: '10:15',
+        preferred_slot: '10:15',
+        seat_type: 'accessible',
+        with_companion: false,
+        travel_buffer_minutes: 10,
+        booked_by: 'caregiver',
+      })
+      onStateChange(res.state)
+      setSecondRef(res.booking.ref)
+      setStep(2)
+      announce(`Step 2 done: ${res.booking.ref} status is ${res.booking.status}.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Step 2 failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function step3ReleaseAndPromote() {
+    if (!firstRef) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await api.cancelReservation({
+        venue_id: venueId,
+        ref: firstRef.ref,
+        visitor_token: firstRef.token,
+        manage_key: firstRef.manageKey || undefined,
+      })
+      onStateChange(res.state)
+      const msg =
+        res.promoted.length > 0
+          ? `${res.promoted.map((p) => `${p.ref} → ${p.slot} IST`).join(', ')} promoted automatically!`
+          : 'First reservation released.'
+      setPromotedNote(msg)
+      setStep(3)
+      announce(msg)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Step 3 failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function runRace() {
+    setLabRunning(true)
+    setError(null)
+    try {
+      const res = await api.runConcurrencyLab({
+        venue_id: venueId,
+        slot_time: raceSlot,
+        seat_type: raceSeat,
+        request_count: raceCount,
+        prepare_single_seat: true,
+      })
+      setLabResult(res)
+      onStateChange(res.state)
+      announce(
+        res.invariant_passed
+          ? `Concurrency test passed: 1 confirmed at ${raceSlot}, ${res.summary.waitlisted} waitlisted, ${res.summary.total_conditional_conflicts} conflicts resolved.`
+          : 'Unexpected concurrency outcome — inspect worker results.',
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Concurrency test failed.')
+    } finally {
+      setLabRunning(false)
+    }
+  }
+
+  return (
+    <div className="stack-lg mt-2">
+      {/* Intro */}
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">
+              <Sparkles size={14} /> Isolated Judge Sandbox
+            </p>
+            <h2>Try the real last-seat &amp; promotion workflow in 30 seconds</h2>
+            <p className="muted">
+              Your session is isolated in its own partition key, so concurrent judges never overwrite each other. Every action below writes through the real Boto3 SDK conditional-write path ({storageLabel}).
+            </p>
+          </div>
+          <button type="button" className="btn btn-secondary" disabled={busy || labRunning} onClick={resetScenario}>
+            <RotateCcw size={15} /> Reset my demo session
+          </button>
+        </div>
+
+        {error && (
+          <div className="alert alert-err mb-2" role="alert">
+            <ShieldAlert size={17} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="demo-steps">
+          <div className={`demo-step ${step >= 1 ? 'done' : ''}`}>
+            <div>
+              <div className="demo-step-num">Step 1</div>
+              <h3>Reserve last accessible seat</h3>
+              <p className="small muted mt-1">
+                Book the single open accessible seat at 10:15 IST.
+              </p>
+              {firstRef && (
+                <p className="small mt-1">
+                  Created: <strong className="mono">{firstRef.ref}</strong>
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || step >= 1}
+              onClick={step1ReserveLastSeat}
+            >
+              <Play size={14} /> {step >= 1 ? 'Reserved' : 'Reserve 10:15'}
+            </button>
+          </div>
+
+          <div className={`demo-step ${step >= 2 ? 'done' : ''}`}>
+            <div>
+              <div className="demo-step-num">Step 2</div>
+              <h3>Second visitor requests same slot</h3>
+              <p className="small muted mt-1">
+                Instead of overbooking, the request enters the FIFO waitlist (or next free window).
+              </p>
+              {secondRef && (
+                <p className="small mt-1">
+                  Second: <strong className="mono">{secondRef}</strong>
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || step !== 1}
+              onClick={step2SecondVisitorWaitlist}
+            >
+              <Play size={14} /> {step >= 2 ? 'Sent' : 'Send 2nd request'}
+            </button>
+          </div>
+
+          <div className={`demo-step ${step >= 3 ? 'done' : ''}`}>
+            <div>
+              <div className="demo-step-num">Step 3</div>
+              <h3>Release first reservation</h3>
+              <p className="small muted mt-1">
+                Cancel the confirmed seat and watch automatic waitlist promotion trigger atomically.
+              </p>
+              {promotedNote && (
+                <p className="small mt-1" style={{ color: '#145338', fontWeight: 600 }}>
+                  {promotedNote}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-amber btn-sm"
+              disabled={busy || step !== 2}
+              onClick={step3ReleaseAndPromote}
+            >
+              <CheckCircle2 size={14} /> {step >= 3 ? 'Promoted!' : 'Release & promote'}
+            </button>
+          </div>
+
+          <div className={`demo-step ${labResult?.invariant_passed ? 'done' : ''}`}>
+            <div>
+              <div className="demo-step-num">Step 4</div>
+              <h3>Prove concurrency safety</h3>
+              <p className="small muted mt-1">
+                Fire {raceCount} real simultaneous threads at the exact same final seat below.
+              </p>
+            </div>
+            <a href="#concurrency-lab" className="btn btn-secondary btn-sm">
+              <Zap size={14} /> Open Race Lab
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* REAL Concurrency Race Lab */}
+      <section id="concurrency-lab" className="panel stack-md">
+        <div className="panel-header" style={{ marginBottom: 0 }}>
+          <div>
+            <p className="eyebrow">
+              <FlaskConical size={14} /> Real Backend Contention Test
+            </p>
+            <h2>Last-Seat Concurrency Race Lab</h2>
+            <p className="muted">
+              Spawns real parallel Python threads synchronized on a <code>threading.Barrier</code> so every request hits Boto3 conditional <code>PutItem</code> at the exact same instant. Outcomes are never hardcoded.
+            </p>
+          </div>
+        </div>
+
+        <div className="inline-row">
+          <div className="field" style={{ width: 150 }}>
+            <label htmlFor="race-slot">Target window</label>
+            <select
+              id="race-slot"
+              className="select"
+              value={raceSlot}
+              onChange={(e) => setRaceSlot(e.target.value)}
+            >
+              {(state?.slots || []).map((s) => (
+                <option key={s.time} value={s.time}>
+                  {s.time} IST
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ width: 165 }}>
+            <label htmlFor="race-seat">Seat category</label>
+            <select
+              id="race-seat"
+              className="select"
+              value={raceSeat}
+              onChange={(e) => setRaceSeat(e.target.value as 'accessible' | 'standard')}
+            >
+              <option value="accessible">Accessible (protected)</option>
+              <option value="standard">Standard</option>
+            </select>
+          </div>
+          <div className="field" style={{ width: 165 }}>
+            <label htmlFor="race-count">Simultaneous requests</label>
+            <select
+              id="race-count"
+              className="select"
+              value={raceCount}
+              onChange={(e) => setRaceCount(Number(e.target.value))}
+            >
+              {[2, 4, 6, 8, 10].map((n) => (
+                <option key={n} value={n}>
+                  {n} concurrent threads
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ marginTop: 22 }}
+            disabled={labRunning}
+            onClick={runRace}
+          >
+            <Zap size={16} /> {labRunning ? 'Racing threads…' : `Fire ${raceCount} simultaneous requests`}
+          </button>
+        </div>
+
+        {labResult && (
+          <div className="stack-md mt-1">
+            <div className={`alert ${labResult.invariant_passed ? 'alert-ok' : 'alert-err'}`} role="status">
+              <CheckCircle2 size={18} />
+              <div>
+                <strong>
+                  {labResult.invariant_passed
+                    ? `INVARIANT PASSED: Exactly 1 of ${labResult.request_count} requests won the ${labResult.slot_time} IST ${labResult.seat_type} seat.`
+                    : 'INVARIANT VIOLATION — check backend logs.'}
+                </strong>
+                <div className="small">
+                  Confirmed in target slot: <strong>{labResult.summary.confirmed_in_target_slot}</strong> ·
+                  Later slot overflow: <strong>{labResult.summary.confirmed_in_later_slot}</strong> ·
+                  Waitlisted: <strong>{labResult.summary.waitlisted}</strong> ·
+                  ConditionalCheckFailed retries handled:{' '}
+                  <strong>{labResult.summary.total_conditional_conflicts}</strong> ·
+                  Total time: <strong>{labResult.summary.total_elapsed_ms} ms</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Worker</th>
+                    <th>Reference</th>
+                    <th>Status</th>
+                    <th>Assigned Window</th>
+                    <th>DB Version</th>
+                    <th>Conflicts / Retries</th>
+                    <th>Elapsed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {labResult.outcomes.map((o) => (
+                    <tr key={o.ref}>
+                      <td>Thread #{o.worker}</td>
+                      <td className="mono">{o.ref}</td>
+                      <td>
+                        <StatusBadge status={o.status} />
+                      </td>
+                      <td>{o.slot ? `${o.slot} IST` : 'Waitlist'}</td>
+                      <td className="mono">v{o.db_version}</td>
+                      <td>
+                        {o.conflicts} conflict{o.conflicts === 1 ? '' : 's'} / {o.retries} retr
+                        {o.retries === 1 ? 'y' : 'ies'}
+                      </td>
+                      <td>{o.elapsed_ms} ms</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Live Stored Event Trace */}
+      {state && (
+        <section className="panel stack-sm">
+          <h2>Stored event trace ({state.events.length} recent events)</h2>
+          <p className="muted">
+            Read straight back from persisted state — never a simulated animation.
+          </p>
+          <ol className="event-list">
+            {state.events.map((ev, i) => (
+              <li key={`${ev.at}-${i}`} className="event-item">
+                <span>
+                  <span className="badge badge-neutral" style={{ marginRight: 8 }}>
+                    {ev.actor}
+                  </span>
+                  {ev.message}
+                </span>
+                <time className="event-time">{formatIstTime(ev.at)} IST</time>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </div>
+  )
+}

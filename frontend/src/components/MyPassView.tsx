@@ -1,0 +1,345 @@
+import { useEffect, useState } from 'react'
+import { CalendarClock, CheckCircle2, Info, Search, XCircle } from 'lucide-react'
+import { api, loadSavedPasses, savePassLocal, updatePassStatusLocal } from '../lib/api'
+import { COPY } from '../lib/i18n'
+import type { Booking, Language, SavedPass, VenueMeta, VenueStateView } from '../types'
+import { PassTicket, StatusBadge } from './PassTicket'
+
+interface MyPassViewProps {
+  lang: Language
+  venues: VenueMeta[]
+  selectedVenueId: string
+  state: VenueStateView | null
+  onStateChange: (s: VenueStateView) => void
+  announce: (msg: string) => void
+}
+
+export function MyPassView({
+  lang,
+  venues,
+  selectedVenueId,
+  state,
+  onStateChange,
+  announce,
+}: MyPassViewProps) {
+  const t = COPY[lang]
+  const [savedPasses, setSavedPasses] = useState<SavedPass[]>(loadSavedPasses())
+  const [lookupRef, setLookupRef] = useState('')
+  const [lookupKey, setLookupKey] = useState('')
+  const [lookupVenue, setLookupVenue] = useState(selectedVenueId)
+  const [activePass, setActivePass] = useState<{
+    booking: Booking
+    venueName: string
+    venueId: string
+    instructions: string
+    waitPosition: number | null
+    visitorToken: string
+    manageKey?: string | null
+  } | null>(null)
+  const [newEarliest, setNewEarliest] = useState('10:00')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err' | 'warn'; text: string } | null>(null)
+
+  useEffect(() => {
+    setSavedPasses(loadSavedPasses())
+  }, [state])
+
+  async function doLookup(
+    venueId: string,
+    ref: string,
+    manageKey?: string | null,
+    visitorToken?: string,
+  ) {
+    setMsg(null)
+    setBusy(true)
+    try {
+      const res = await api.lookupReservation(venueId, {
+        ref: ref.trim().toUpperCase(),
+        manage_key: manageKey || undefined,
+        visitor_token: visitorToken,
+      })
+      setActivePass({
+        booking: res.booking,
+        venueName: res.venue.name,
+        venueId: res.venue.id,
+        instructions: res.arrival_instructions,
+        waitPosition: res.wait_position_in_category,
+        visitorToken: res.visitor_token,
+        manageKey,
+      })
+      updatePassStatusLocal(res.booking.ref, res.booking.status, res.booking.slot)
+      setSavedPasses(loadSavedPasses())
+      setMsg({ type: 'ok', text: `Loaded live status for ${res.booking.ref}.` })
+    } catch (err) {
+      const text = err instanceof Error ? err.message : 'Lookup failed.'
+      setMsg({ type: 'err', text })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleFormLookup(e: React.FormEvent) {
+    e.preventDefault()
+    await doLookup(lookupVenue, lookupRef, lookupKey)
+  }
+
+  async function handleCancel() {
+    if (!activePass) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const res = await api.cancelReservation({
+        venue_id: activePass.venueId,
+        ref: activePass.booking.ref,
+        visitor_token: activePass.visitorToken,
+        manage_key: activePass.manageKey || undefined,
+      })
+      if (activePass.venueId === selectedVenueId) onStateChange(res.state)
+      setActivePass({ ...activePass, booking: res.booking, waitPosition: null })
+      updatePassStatusLocal(res.booking.ref, res.booking.status, res.booking.slot)
+      setSavedPasses(loadSavedPasses())
+      const promotedText =
+        res.promoted.length > 0
+          ? ` Automatically promoted ${res.promoted.map((p) => `${p.ref} → ${p.slot} IST`).join(', ')}.`
+          : ''
+      setMsg({ type: 'ok', text: `Reservation released.${promotedText}` })
+      announce(`Cancelled ${res.booking.ref}.${promotedText}`)
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Cancel failed.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleCheckIn() {
+    if (!activePass) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const res = await api.checkInReservation({
+        venue_id: activePass.venueId,
+        ref: activePass.booking.ref,
+        visitor_token: activePass.visitorToken,
+        manage_key: activePass.manageKey || undefined,
+      })
+      if (activePass.venueId === selectedVenueId) onStateChange(res.state)
+      setActivePass({ ...activePass, booking: res.booking })
+      updatePassStatusLocal(res.booking.ref, res.booking.status, res.booking.slot)
+      setSavedPasses(loadSavedPasses())
+      setMsg({ type: 'ok', text: `Checked in! Please wait inside the warm lobby.` })
+      announce(`Checked in ${res.booking.ref}.`)
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Check-in failed.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleReschedule() {
+    if (!activePass) return
+    setBusy(true)
+    setMsg(null)
+    try {
+      const res = await api.rescheduleReservation({
+        venue_id: activePass.venueId,
+        ref: activePass.booking.ref,
+        new_earliest_arrival: newEarliest,
+        visitor_token: activePass.visitorToken,
+        manage_key: activePass.manageKey || undefined,
+      })
+      if (activePass.venueId === selectedVenueId) onStateChange(res.state)
+      setActivePass({ ...activePass, booking: res.booking })
+      updatePassStatusLocal(res.booking.ref, res.booking.status, res.booking.slot)
+      savePassLocal({
+        ref: res.booking.ref,
+        venue_id: activePass.venueId,
+        venue_name: activePass.venueName,
+        manage_key: activePass.manageKey,
+        visitor_token: activePass.visitorToken,
+        slot: res.booking.slot,
+        seat_type: res.booking.seat_type,
+        with_companion: res.booking.with_companion,
+        status: res.booking.status,
+        earliest_arrival: res.booking.earliest_arrival,
+        created_at: res.booking.created_at,
+      })
+      setSavedPasses(loadSavedPasses())
+      setMsg({
+        type: 'ok',
+        text:
+          res.booking.status === 'confirmed'
+            ? `Rescheduled to ${res.booking.slot} IST.`
+            : `No seat free at ${newEarliest} IST — moved to waitlist.`,
+      })
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Reschedule failed.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const slotOptions = state?.slots.map((s) => s.time) || ['09:00', '09:30', '10:00', '10:15', '10:30', '11:00']
+
+  return (
+    <div className="stack-lg mt-2">
+      <div className="grid-2">
+        <section className="panel stack-md">
+          <div>
+            <h2>{t.lookupTitle}</h2>
+            <p className="muted">
+              Only the reference holder with the signed device token or manage key can view and modify a pass.
+            </p>
+          </div>
+          <form className="stack-sm" onSubmit={handleFormLookup}>
+            <div className="field">
+              <label htmlFor="lookup-venue">Venue</label>
+              <select
+                id="lookup-venue"
+                className="select"
+                value={lookupVenue}
+                onChange={(e) => setLookupVenue(e.target.value)}
+              >
+                {venues.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.city})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="lookup-ref">Reservation reference</label>
+              <input
+                id="lookup-ref"
+                className="input mono"
+                placeholder="WW-XXXXXXXX"
+                value={lookupRef}
+                onChange={(e) => setLookupRef(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="lookup-key">Manage key (from confirmation)</label>
+              <input
+                id="lookup-key"
+                className="input mono"
+                placeholder="Paste manage key"
+                value={lookupKey}
+                onChange={(e) => setLookupKey(e.target.value)}
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              <Search size={16} /> Find my pass
+            </button>
+          </form>
+        </section>
+
+        <section className="panel stack-md">
+          <div>
+            <h2>Saved on this device</h2>
+            <p className="muted">
+              Quick offline-friendly references stored only in your browser&apos;s local storage.
+            </p>
+          </div>
+          {savedPasses.length === 0 ? (
+            <div className="panel-muted muted">
+              No passes saved yet. Reserve an indoor waiting seat on the <strong>Reserve</strong> tab to get your anonymous QR pass.
+            </div>
+          ) : (
+            <div className="stack-sm">
+              {savedPasses.map((p) => (
+                <div
+                  key={p.ref}
+                  className="panel-muted space-between"
+                  style={{ padding: '0.75rem 0.9rem' }}
+                >
+                  <div>
+                    <div className="inline-row">
+                      <span className="mono">{p.ref}</span>
+                      <StatusBadge status={p.status} />
+                    </div>
+                    <div className="small muted">
+                      {p.venue_name} · {p.slot ? `${p.slot} IST` : `Waitlist (${p.earliest_arrival}+)`} · {p.seat_type}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => doLookup(p.venue_id, p.ref, p.manage_key, p.visitor_token)}
+                    disabled={busy}
+                  >
+                    Manage
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {msg && (
+        <div className={`alert ${msg.type === 'ok' ? 'alert-ok' : msg.type === 'err' ? 'alert-err' : 'alert-warn'}`} role="status">
+          <Info size={17} />
+          <span>{msg.text}</span>
+        </div>
+      )}
+
+      {activePass && (
+        <section className="panel stack-md">
+          <PassTicket
+            booking={activePass.booking}
+            venueName={activePass.venueName}
+            instructions={activePass.instructions}
+            downloadLabel={t.downloadTicket}
+          />
+
+          {activePass.booking.status === 'waiting' && (
+            <div className="alert alert-warn">
+              <Info size={17} />
+              <span>
+                You are currently on the waiting list
+                {activePass.waitPosition ? ` (position #${activePass.waitPosition} in ${activePass.booking.seat_type})` : ''}.
+                If a compatible seat is released or expires, WarmWindow automatically promotes eligible waiting visitors in FIFO order.
+              </span>
+            </div>
+          )}
+
+          <div className="inline-row">
+            {activePass.booking.status === 'confirmed' && (
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={handleCheckIn}>
+                <CheckCircle2 size={16} /> {t.checkInBtn}
+              </button>
+            )}
+
+            {(activePass.booking.status === 'confirmed' || activePass.booking.status === 'waiting') && (
+              <>
+                <div className="inline-row">
+                  <select
+                    aria-label="New earliest arrival window"
+                    className="select"
+                    style={{ width: 132 }}
+                    value={newEarliest}
+                    onChange={(e) => setNewEarliest(e.target.value)}
+                  >
+                    {slotOptions.map((tm) => (
+                      <option key={tm} value={tm}>
+                        {tm} IST
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={handleReschedule}>
+                    <CalendarClock size={16} /> {t.rescheduleBtn}
+                  </button>
+                </div>
+
+                <button type="button" className="btn btn-danger" disabled={busy} onClick={handleCancel}>
+                  <XCircle size={16} /> {t.cancelBtn}
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}

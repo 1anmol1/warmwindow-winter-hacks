@@ -1,7 +1,33 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .venv/
-.aws-sam/
-*.sqlite*
+venv/
+.pytest_cache/
+
+# Local databases & env
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
 .env
-samconfig.toml
+.env.local
+.env.*.local
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+playwright-report/
+test-results/
+
+# Local AWS tooling cache
+.dynamodb-local/
+dynamodb-local-metadata.json
+.aws-sam/
+
+# OS / editors
+.DS_Store
+*.log

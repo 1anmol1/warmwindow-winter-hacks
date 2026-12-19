@@ -1,0 +1,280 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Accessibility,
+  CalendarCheck,
+  Database,
+  FlaskConical,
+  Sliders,
+  Ticket,
+  Type,
+} from 'lucide-react'
+import { api } from './lib/api'
+import { COPY } from './lib/i18n'
+import type { AppMeta, Language, TabId, VenueStateView, WeatherContext } from './types'
+import { BrandMark } from './components/Brand'
+import { ReserveView } from './components/ReserveView'
+import { MyPassView } from './components/MyPassView'
+import { DemoLabView } from './components/DemoLabView'
+import { CoordinatorView } from './components/CoordinatorView'
+import { ArchitectureView } from './components/ArchitectureView'
+
+export function App() {
+  const [tab, setTab] = useState<TabId>('reserve')
+  const [lang, setLang] = useState<Language>(() => {
+    const saved = localStorage.getItem('ww_lang')
+    return saved === 'hi' || saved === 'mr' ? saved : 'en'
+  })
+  const [seniorMode, setSeniorMode] = useState<boolean>(() => localStorage.getItem('ww_senior') === '1')
+  const [meta, setMeta] = useState<AppMeta | null>(null)
+  const [venueId, setVenueId] = useState<string>('pune-pension')
+  const [venueState, setVenueState] = useState<VenueStateView | null>(null)
+  const [weather, setWeather] = useState<WeatherContext | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+
+  const t = COPY[lang]
+
+  useEffect(() => {
+    document.body.classList.toggle('senior-mode', seniorMode)
+    localStorage.setItem('ww_senior', seniorMode ? '1' : '0')
+  }, [seniorMode])
+
+  useEffect(() => {
+    localStorage.setItem('ww_lang', lang)
+    document.documentElement.lang = lang
+  }, [lang])
+
+  const loadVenue = useCallback(async (id: string) => {
+    try {
+      const res = await api.getVenueState(id, true)
+      setVenueState(res.state)
+      if (res.weather) setWeather(res.weather)
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reach WarmWindow backend.')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    api
+      .getMeta()
+      .then((m) => {
+        setMeta(m)
+        const initial = m.venues[0]?.id || 'pune-pension'
+        setVenueId(initial)
+        return loadVenue(initial)
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Could not load WarmWindow metadata.')
+        setLoading(false)
+      })
+  }, [loadVenue])
+
+  // Gentle periodic refresh every 30s so capacity feels alive
+  useEffect(() => {
+    if (!meta) return
+    const timer = window.setInterval(() => {
+      loadVenue(venueId)
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [meta, venueId, loadVenue])
+
+  function handleSelectVenue(id: string) {
+    setVenueId(id)
+    setLoading(true)
+    loadVenue(id)
+  }
+
+  function announce(msg: string) {
+    setAnnouncement('')
+    window.setTimeout(() => setAnnouncement(msg), 20)
+  }
+
+  const navItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
+    { id: 'reserve', label: t.navReserve, icon: <CalendarCheck size={15} /> },
+    { id: 'pass', label: t.navPass, icon: <Ticket size={15} /> },
+    { id: 'demo', label: t.navDemo, icon: <FlaskConical size={15} /> },
+    { id: 'coordinator', label: t.navCoordinator, icon: <Sliders size={15} /> },
+    { id: 'architecture', label: t.navArch, icon: <Database size={15} /> },
+  ]
+
+  return (
+    <>
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
+
+      {/* Visually hidden screen reader live announcements */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        style={{
+          position: 'absolute',
+          width: 1,
+          height: 1,
+          overflow: 'hidden',
+          clip: 'rect(0, 0, 0, 0)',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {announcement}
+      </div>
+
+      {/* Honest prototype & AWS mode banner */}
+      <div className="prototype-bar">
+        <div className="prototype-bar-inner">
+          <span>
+            <strong>Prototype · AWS Winter Hacks 2026:</strong> {t.demoNotice}
+          </span>
+          <span
+            className={`storage-chip ${meta?.storage.is_real_aws_cloud || meta?.storage.is_official_dynamodb_local ? 'live' : ''}`}
+          >
+            <Database size={12} />
+            {meta ? meta.storage.mode_label : 'Connecting storage…'}
+          </span>
+        </div>
+      </div>
+
+      <header className="site-header">
+        <div className="header-inner">
+          <button type="button" className="brand-btn" onClick={() => setTab('reserve')} aria-label="WarmWindow home">
+            <BrandMark size={36} />
+            <span className="brand-wordmark">
+              <span className="brand-name">WarmWindow</span>
+              <span className="brand-sub">{t.tagline}</span>
+            </span>
+          </button>
+
+          <nav className="nav-tabs" aria-label="Primary navigation">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`nav-tab ${tab === item.id ? 'active' : ''}`}
+                aria-current={tab === item.id ? 'page' : undefined}
+                onClick={() => setTab(item.id)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="header-controls">
+            <select
+              aria-label="Language"
+              className="lang-select"
+              value={lang}
+              onChange={(e) => setLang(e.target.value as Language)}
+            >
+              <option value="en">English</option>
+              <option value="hi">हिन्दी</option>
+              <option value="mr">मराठी</option>
+            </select>
+            <button
+              type="button"
+              className={`a11y-toggle ${seniorMode ? 'active' : ''}`}
+              aria-pressed={seniorMode}
+              onClick={() => setSeniorMode((v) => !v)}
+              title="Increase text size, contrast and button hit targets"
+            >
+              {seniorMode ? <Accessibility size={15} /> : <Type size={15} />}
+              <span>{seniorMode ? t.seniorModeOn : t.seniorMode}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="main-content" className="container">
+        {error && (
+          <div className="alert alert-err mt-2" role="alert">
+            <strong>Connection issue:</strong> {error}
+          </div>
+        )}
+
+        {loading && !venueState ? (
+          <div className="panel mt-3" style={{ textAlign: 'center', padding: '3rem 1rem' }}>
+            <BrandMark size={48} />
+            <h2 className="mt-2">Preparing your warm window…</h2>
+            <p className="muted mt-1">Connecting to the Boto3 persistence layer.</p>
+          </div>
+        ) : (
+          <>
+            {tab === 'reserve' && (
+              <ReserveView
+                lang={lang}
+                venues={meta?.venues || []}
+                selectedVenueId={venueId}
+                onSelectVenue={handleSelectVenue}
+                state={venueState}
+                weather={weather}
+                onStateChange={setVenueState}
+                onRefresh={() => loadVenue(venueId)}
+                onNavigate={setTab}
+                announce={announce}
+              />
+            )}
+
+            {tab === 'pass' && (
+              <MyPassView
+                lang={lang}
+                venues={meta?.venues || []}
+                selectedVenueId={venueId}
+                state={venueState}
+                onStateChange={setVenueState}
+                announce={announce}
+              />
+            )}
+
+            {tab === 'demo' && (
+              <DemoLabView
+                venueId={venueId}
+                state={venueState}
+                storageLabel={meta?.storage.mode_label || 'Boto3 SDK'}
+                onStateChange={setVenueState}
+                announce={announce}
+              />
+            )}
+
+            {tab === 'coordinator' && (
+              <CoordinatorView
+                venueId={venueId}
+                state={venueState}
+                passcodeConfigured={Boolean(meta?.coordinator_passcode_configured)}
+                onStateChange={setVenueState}
+                onRefresh={() => loadVenue(venueId)}
+                announce={announce}
+              />
+            )}
+
+            {tab === 'architecture' && <ArchitectureView meta={meta} />}
+          </>
+        )}
+      </main>
+
+      <footer className="site-footer">
+        <div className="footer-inner">
+          <div>
+            <strong>WarmWindow 2.0</strong> — A warmer way to wait. Solo entry for{' '}
+            <a href="https://www.wemakedevs.org/aws/winter" target="_blank" rel="noreferrer">
+              AWS Winter Hacks 2026
+            </a>{' '}
+            (WeMakeDevs × AWS Builder Center).
+          </div>
+          <div>
+            Fictional venues · Anonymous references · Weather via{' '}
+            <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+              Open-Meteo
+            </a>{' '}
+            (CC BY 4.0)
+          </div>
+        </div>
+      </footer>
+    </>
+  )
+}
+export default App

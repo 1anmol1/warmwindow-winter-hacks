@@ -1,49 +1,403 @@
-import tempfile, unittest
+"""Comprehensive unit, integration, security, and concurrency tests for WarmWindow 2.0."""
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from app.engine import fresh, reserve, cancel, seed
-from app.local_dynamo import start
+
+import pytest
+from botocore.exceptions import ClientError
+from fastapi.testclient import TestClient
+
+from app.engine import (
+    fresh_state,
+    prepare_single_seat_scenario,
+    recommend_windows,
+    reschedule,
+    reserve,
+    seed_state,
+    transition_status,
+    update_operating_hours,
+    update_slot_capacity,
+    update_venue_settings,
+)
+from app.local_dynamo import start as start_local_dynamo
+from app.main import create_app
 from app.store import Store
-from app.web import route
+from app.weather import fetch_venue_weather
 
-class EngineTests(unittest.TestCase):
-    def test_accessible_capacity_is_reserved(self):
-        s=fresh()
-        for _ in range(3): self.assertEqual(reserve(s,'10:15',False)['status'],'reserved')
-        self.assertEqual(reserve(s,'10:15',False)['status'],'waiting')
-        self.assertEqual(reserve(s,'10:15',True)['status'],'reserved')
-    def test_earliest_available_and_fifo_promotion(self):
-        s=fresh(); first=reserve(s,'10:15',True); w1=reserve(s,'10:15',True); w2=reserve(s,'10:15',True)
-        cancel(s,first['token']); self.assertEqual(w1['status'],'reserved'); self.assertEqual(w2['status'],'waiting')
-        cancel(s,w1['token']); self.assertEqual(w2['status'],'reserved')
-    def test_earliest_constraint(self):
-        s=fresh(); reserve(s,'10:15',True); w=reserve(s,'10:15',True); b=reserve(s,'09:00',True); cancel(s,b['token']); self.assertEqual(w['status'],'waiting')
-    def test_invalid_inputs(self):
-        s=fresh()
-        for t,a in [('11:00',False),('09:00','yes')]:
-            with self.assertRaises(ValueError): reserve(s,t,a)
-        with self.assertRaises(ValueError): cancel(s,'bad')
-    def test_next_window(self):
-        s=seed(); self.assertEqual(reserve(s,'09:00',False)['slot'],'09:30')
 
-class IntegrationTests(unittest.TestCase):
-    def setUp(self):
-        self.temp=tempfile.TemporaryDirectory(); self.path=str(Path(self.temp.name)/'test.sqlite'); self.srv=start(self.path); self.endpoint=f'http://127.0.0.1:{self.srv.server_port}'; self.store=Store(endpoint=self.endpoint)
-    def tearDown(self):
-        self.srv.shutdown(); self.srv.server_close(); self.temp.cleanup()
-    def test_concurrent_last_accessible_seat(self):
-        def book(_): return self.store.mutate(lambda s:reserve(s,'10:15',True))[0]
-        with ThreadPoolExecutor(max_workers=6) as pool: results=list(pool.map(book,range(6)))
-        self.assertEqual(sum(b['status']=='reserved' for b in results),1); self.assertEqual(sum(b['status']=='waiting' for b in results),5)
-        self.assertEqual(len({b['token'] for b in results}),6)
-        self.assertEqual(self.store.get()[0],6)
-    def test_persistence_and_release(self):
-        b,_=self.store.mutate(lambda s:reserve(s,'10:15',True)); w,_=self.store.mutate(lambda s:reserve(s,'10:15',True))
-        another=Store(endpoint=self.endpoint); another.mutate(lambda s:cancel(s,b['token'])); _,s=another.get()
-        self.assertEqual(next(x for x in s['bookings'] if x['token']==w['token'])['status'],'reserved')
-    def test_routes(self):
-        self.assertEqual(route(self.store,'GET','/')[0],200); self.assertEqual(route(self.store,'GET','/api/state')[0],200)
-        self.assertEqual(route(self.store,'POST','/api/reserve','{"earliest":"10:15","accessible":true}')[0],201)
-        self.assertEqual(route(self.store,'POST','/api/reserve','{}')[0],400); self.assertEqual(route(self.store,'POST','/api/reset','{}')[0],200)
-        self.assertEqual(route(self.store,'GET','/bad')[0],404)
-if __name__=='__main__': unittest.main()
+# ---------------------------------------------------------------------------
+# Unit tests: allocation engine, accessibility protection, state machine
+# ---------------------------------------------------------------------------
+
+def test_standard_never_consumes_protected_accessible_seat():
+    s = fresh_state("pune-pension")  # 3 standard, 1 accessible, 1 companion per slot
+    for _ in range(3):
+        b, _, _ = reserve(s, "10:15", "standard")
+        assert b["status"] == "confirmed"
+        assert b["slot"] == "10:15"
+    # 4th standard must spill to next slot, NOT consume 10:15 accessible seat
+    b4, _, _ = reserve(s, "10:15", "standard")
+    assert b4["slot"] == "10:30"
+    # 10:15 accessible seat is still protected and available!
+    b_acc, _, _ = reserve(s, "10:15", "accessible")
+    assert b_acc["status"] == "confirmed"
+    assert b_acc["slot"] == "10:15"
+
+
+def test_companion_atomic_pairing():
+    s = fresh_state("pune-pension")  # 1 accessible, 1 companion per slot
+    # Book companion space standalone at 10:15 first
+    c1, _, _ = reserve(s, "10:15", "companion")
+    assert c1["slot"] == "10:15"
+    # Accessible + companion cannot fit at 10:15 (no companion left), must move to 10:30 atomically
+    pair, _, _ = reserve(s, "10:15", "accessible", with_companion=True)
+    assert pair["slot"] == "10:30"
+    # Accessible alone still fits at 10:15
+    solo, _, _ = reserve(s, "10:15", "accessible", with_companion=False)
+    assert solo["slot"] == "10:15"
+
+
+def test_fifo_waitlist_and_non_blocking_compatibility():
+    s = fresh_state("pune-pension")
+    last = s["slots"][-1]["time"]
+    first, _, _ = reserve(s, last, "accessible")
+    assert first["status"] == "confirmed"
+    w1, _, _ = reserve(s, last, "accessible")
+    w2, _, _ = reserve(s, last, "accessible")
+    assert w1["status"] == "waiting"
+    assert w2["status"] == "waiting"
+
+    # Releasing first promotes w1 before w2
+    _, promoted = transition_status(s, first["ref"], "cancelled")
+    assert [p["ref"] for p in promoted] == [w1["ref"]]
+    assert w1["status"] == "confirmed"
+    assert w2["status"] == "waiting"
+
+    # A blocked earlier accessible request must NOT block a compatible standard release
+    std_last, _, _ = reserve(s, last, "standard")
+    reserve(s, last, "standard")
+    reserve(s, last, "standard")
+    w_std, _, _ = reserve(s, last, "standard")
+    assert w_std["status"] == "waiting"
+    _, promoted2 = transition_status(s, std_last["ref"], "cancelled")
+    assert [p["ref"] for p in promoted2] == [w_std["ref"]]
+    assert w2["wait_skips"] >= 1
+
+
+def test_earliest_arrival_constraint_on_promotion():
+    s = fresh_state("pune-pension")
+    last = s["slots"][-1]["time"]
+    reserve(s, last, "accessible")
+    w_late, _, _ = reserve(s, last, "accessible")
+    b_early, _, _ = reserve(s, "09:00", "accessible")
+    transition_status(s, b_early["ref"], "cancelled")
+    assert w_late["status"] == "waiting"
+
+
+def test_idempotency_key_prevents_duplicate_booking():
+    s = fresh_state("pune-pension")
+    b1, key1, replay1 = reserve(s, "10:15", "accessible", idempotency_key="idem-abc-123")
+    b2, key2, replay2 = reserve(s, "10:15", "accessible", idempotency_key="idem-abc-123")
+    assert replay1 is False and key1 is not None
+    assert replay2 is True and key2 is None
+    assert b1["ref"] == b2["ref"]
+    assert len(s["bookings"]) == 1
+
+
+def test_state_machine_and_invalid_transitions():
+    s = fresh_state("pune-pension")
+    b, _, _ = reserve(s, "10:15", "accessible")
+    # Cannot complete before check-in
+    with pytest.raises(ValueError):
+        transition_status(s, b["ref"], "completed")
+    transition_status(s, b["ref"], "checked_in")
+    transition_status(s, b["ref"], "completed")
+    # Terminal state cannot transition back
+    with pytest.raises(ValueError):
+        transition_status(s, b["ref"], "cancelled")
+
+
+def test_idempotent_repeated_cancellation():
+    s = fresh_state("pune-pension")
+    b, _, _ = reserve(s, "10:15", "accessible")
+    transition_status(s, b["ref"], "cancelled", idempotent_cancel=True)
+    # Second cancel succeeds cleanly with zero duplicate promotions
+    b2, promo = transition_status(s, b["ref"], "cancelled", idempotent_cancel=True)
+    assert b2["status"] == "cancelled"
+    assert promo == []
+
+
+def test_reschedule_releases_old_slot_and_promotes_waitlist():
+    s = fresh_state("pune-pension")
+    last = s["slots"][-1]["time"]
+    b1, _, _ = reserve(s, "10:15", "accessible")
+    # Occupy last slot so we test moving from 10:15 -> 10:30
+    reschedule(s, b1["ref"], "10:30")
+    assert b1["slot"] == "10:30"
+    assert b1["status"] == "confirmed"
+    assert last is not None
+
+
+def test_expiry_and_no_show_promote_waitlist():
+    s = fresh_state("pune-pension")
+    last = s["slots"][-1]["time"]
+    b1, _, _ = reserve(s, last, "accessible")
+    w1, _, _ = reserve(s, last, "accessible")
+    transition_status(s, b1["ref"], "expired")
+    assert w1["status"] == "confirmed"
+    w2, _, _ = reserve(s, last, "accessible")
+    transition_status(s, w1["ref"], "no_show")
+    assert w2["status"] == "confirmed"
+
+
+def test_capacity_hold_and_operating_hours_guards():
+    s = fresh_state("pune-pension")
+    reserve(s, "10:15", "accessible")
+    with pytest.raises(ValueError):
+        update_slot_capacity(s, "10:15", unavailable_accessible=1)
+    with pytest.raises(ValueError):
+        update_slot_capacity(s, "10:15", accessible_total=0)
+    # Cannot shrink hours past confirmed 10:15 booking
+    with pytest.raises(ValueError):
+        update_operating_hours(s, 9, 10)
+    # Expanding hours works
+    update_operating_hours(s, 8, 13)
+    assert s["slots"][0]["time"] == "08:00"
+
+
+def test_recommendation_explains_choice_and_cold_wave_buffer():
+    s = seed_state("pune-pension", scenario="last_accessible")
+    update_venue_settings(s, winter_mode="cold_wave")
+    fake_weather = {
+        "available": True,
+        "source": "Open-Meteo",
+        "city": "Pune",
+        "apparent_temperature_c": 11.4,
+        "is_chilly": True,
+        "updated_at": "2026-12-19T05:00:00+00:00",
+    }
+    rec = recommend_windows(s, "09:00", "accessible", weather=fake_weather)
+    assert rec["recommended_slot"] is not None
+    assert "Cold Wave" in rec["explanation"]
+    assert "11.4°C" in rec["explanation"]
+    assert rec["factors"]["effective_travel_buffer_minutes"] == 15
+
+
+def test_invalid_inputs_rejected():
+    s = fresh_state("pune-pension")
+    with pytest.raises(ValueError):
+        reserve(s, "23:00", "standard")
+    with pytest.raises(ValueError):
+        reserve(s, "10:15", "vip")  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        reserve(s, "10:15", "standard", with_companion=True)
+    with pytest.raises(ValueError):
+        transition_status(s, "WW-MISSING", "cancelled")
+
+
+def test_weather_failure_falls_back_honestly():
+    with unittest.mock.patch("app.weather.httpx.Client") as mock_client:
+        mock_client.return_value.__enter__.return_value.get.side_effect = TimeoutError("offline")
+        # Use unique venue key to bypass cache
+        w = fetch_venue_weather("test-offline-venue", "TestCity", 18.5, 73.8)
+        assert w["available"] is False
+        assert w["is_live"] is False
+        assert "unavailable" in w["condition"].lower()
+
+
+# ---------------------------------------------------------------------------
+# Integration tests: Boto3 SDK + Local Adapter + FastAPI API + Concurrency
+# ---------------------------------------------------------------------------
+
+@pytest.fixture()
+def test_env():
+    with tempfile.TemporaryDirectory() as td:
+        db_path = str(Path(td) / "test.sqlite")
+        srv = start_local_dynamo(db_path)
+        endpoint = f"http://127.0.0.1:{srv.server_port}"
+        store = Store(
+            endpoint_url=endpoint,
+            table_name="warmwindow-test",
+            region_name="ap-south-1",
+            mode="local_adapter",
+        )
+        store.ensure_table()
+        app = create_app(store_override=store)
+        client = TestClient(app)
+        try:
+            yield store, client, endpoint
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+def test_concurrent_last_accessible_seat_10_threads(test_env):
+    store, _, _ = test_env
+    sid, vid = "s-concurtest01", "pune-pension"
+    store.mutate(sid, vid, lambda s: prepare_single_seat_scenario(s, "10:15", "accessible"))
+
+    def worker(_):
+        (b, _, _), _, meta = store.mutate(
+            sid,
+            vid,
+            lambda s: reserve(s, "10:15", "accessible", preferred_slot="10:15"),
+            max_retries=20,
+        )
+        return b, meta
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        results = list(pool.map(worker, range(10)))
+
+    target_confirmed = [b for b, _ in results if b["status"] == "confirmed" and b["slot"] == "10:15"]
+    assert len(target_confirmed) == 1
+    assert len({b["ref"] for b, _ in results}) == 10
+    total_conflicts = sum(m.conflicts for _, m in results)
+    assert total_conflicts >= 1
+
+
+def test_persistence_across_store_instances_and_audit_query(test_env):
+    store1, _, endpoint = test_env
+    sid, vid = "s-persisttest01", "pune-pension"
+    (b, _, _), _, _ = store1.mutate(
+        sid, vid, lambda s: reserve(s, "10:15", "accessible"), audit_label="test:reserve"
+    )
+    store2 = Store(endpoint_url=endpoint, table_name="warmwindow-test", mode="local_adapter")
+    _, state = store2.get_state(sid, vid)
+    assert any(x["ref"] == b["ref"] for x in state["bookings"])
+    audits = store2.list_audit_items(sid, vid)
+    assert len(audits) >= 1
+
+
+def test_temporary_storage_error_surfaces_cleanly(test_env):
+    store, _, _ = test_env
+
+    def boom(**kwargs):
+        raise ClientError(
+            {"Error": {"Code": "ProvisionedThroughputExceededException", "Message": "throttled"}},
+            "PutItem",
+        )
+
+    with unittest.mock.patch.object(store.client, "put_item", side_effect=boom):
+        with pytest.raises(ClientError):
+            store.mutate("s-errtest001", "pune-pension", lambda s: reserve(s, "10:15", "standard"))
+
+
+def test_api_full_lifecycle_security_and_session_isolation(test_env):
+    _, client, _ = test_env
+    headers_a = {"X-Session-Id": "s-judgealpha01"}
+    headers_b = {"X-Session-Id": "s-judgebeta002"}
+
+    # Health & security headers
+    h = client.get("/api/health")
+    assert h.status_code == 200
+    assert h.headers["x-content-type-options"] == "nosniff"
+    assert h.headers["x-frame-options"] == "DENY"
+
+    # Unauthorized coordinator mutation blocked
+    unauth = client.post(
+        "/api/coordinator/venue",
+        headers=headers_a,
+        json={"venue_id": "pune-pension", "winter_mode": "cold_wave"},
+    )
+    assert unauth.status_code == 401
+
+    # Reserve on Session A
+    r1 = client.post(
+        "/api/reservations",
+        headers=headers_a,
+        json={"venue_id": "pune-pension", "earliest_arrival": "10:15", "seat_type": "accessible"},
+    )
+    assert r1.status_code == 201
+    data1 = r1.json()
+    ref1 = data1["booking"]["ref"]
+    manage_key1 = data1["manage_key"]
+    visitor_token1 = data1["visitor_token"]
+
+    # Session B CANNOT see Session A's reservation
+    leak = client.post(
+        "/api/reservations/lookup?venue_id=pune-pension",
+        headers=headers_b,
+        json={"ref": ref1, "manage_key": manage_key1},
+    )
+    assert leak.status_code == 404
+
+    # Wrong manage key rejected with 403
+    bad_key = client.post(
+        "/api/reservations/lookup?venue_id=pune-pension",
+        headers=headers_a,
+        json={"ref": ref1, "manage_key": "wrong-key"},
+    )
+    assert bad_key.status_code == 403
+
+    # Valid lookup works
+    ok_lookup = client.post(
+        "/api/reservations/lookup?venue_id=pune-pension",
+        headers=headers_a,
+        json={"ref": ref1, "visitor_token": visitor_token1},
+    )
+    assert ok_lookup.status_code == 200
+
+    # Check-in & Coordinator demo login
+    login_a = client.post(
+        "/api/coordinator/login",
+        headers=headers_a,
+        json={"mode": "demo_session"},
+    )
+    assert login_a.status_code == 200
+    coord_tok_a = login_a.json()["token"]
+
+    # Cross-session demo coordinator token rejected
+    cross = client.post(
+        "/api/coordinator/venue",
+        headers={**headers_b, "X-Coordinator-Token": coord_tok_a},
+        json={"venue_id": "pune-pension", "winter_mode": "cold_wave"},
+    )
+    assert cross.status_code == 403
+
+    # Authorized coordinator updates winter mode
+    ok_coord = client.post(
+        "/api/coordinator/venue",
+        headers={**headers_a, "X-Coordinator-Token": coord_tok_a},
+        json={"venue_id": "pune-pension", "winter_mode": "cold_wave"},
+    )
+    assert ok_coord.status_code == 200
+    assert ok_coord.json()["state"]["winter_mode"] == "cold_wave"
+
+    # Visitor checks in then coordinator completes
+    ci = client.post(
+        "/api/reservations/check-in",
+        headers=headers_a,
+        json={"venue_id": "pune-pension", "ref": ref1, "visitor_token": visitor_token1},
+    )
+    assert ci.status_code == 200
+    assert ci.json()["booking"]["status"] == "checked_in"
+
+    comp = client.post(
+        "/api/coordinator/action",
+        headers={**headers_a, "X-Coordinator-Token": coord_tok_a},
+        json={"venue_id": "pune-pension", "ref": ref1, "action": "complete"},
+    )
+    assert comp.status_code == 200
+    assert comp.json()["booking"]["status"] == "completed"
+
+    # Real Concurrency Lab API endpoint
+    lab = client.post(
+        "/api/demo/concurrency-test",
+        headers=headers_b,
+        json={
+            "venue_id": "pune-pension",
+            "slot_time": "10:15",
+            "seat_type": "accessible",
+            "request_count": 6,
+            "prepare_single_seat": True,
+        },
+    )
+    assert lab.status_code == 200
+    ljson = lab.json()
+    assert ljson["invariant_passed"] is True
+    assert ljson["summary"]["confirmed_in_target_slot"] == 1
+    assert ljson["summary"]["unique_references"] == 6

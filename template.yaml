@@ -1,23 +1,44 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: WarmWindow isolated fictional demo (not production)
+Description: WarmWindow 2.0 — Winter-aware indoor waiting coordination prototype (not a live government service)
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, demo]
+
 Resources:
   QueueTable:
     Type: AWS::DynamoDB::Table
     Properties:
+      TableName: !Sub warmwindow-${EnvironmentName}-queue
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: pk
           AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
       KeySchema:
         - AttributeName: pk
           KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      Tags:
+        - Key: Project
+          Value: WarmWindow
+        - Key: Event
+          Value: AWS-Winter-Hacks-2026
+
   DemoApi:
     Type: AWS::Serverless::HttpApi
     Properties:
       DefaultRouteSettings:
-        ThrottlingBurstLimit: 10
-        ThrottlingRateLimit: 5
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
   QueueFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -28,11 +49,19 @@ Resources:
       MemorySize: 256
       Environment:
         Variables:
-          TABLE_NAME: !Ref QueueTable
+          APP_ENV: production
+          DATABASE_MODE: dynamodb
+          DYNAMODB_TABLE_NAME: !Ref QueueTable
+          DEMO_MODE: 'true'
+          WEATHER_ENABLED: 'true'
       Policies:
         - Statement:
             - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+                - dynamodb:DescribeTable
               Resource: !GetAtt QueueTable.Arn
       Events:
         Root:
@@ -47,11 +76,17 @@ Resources:
             ApiId: !Ref DemoApi
             Path: /{proxy+}
             Method: ANY
+
   QueueLogs:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub /aws/lambda/${QueueFunction}
       RetentionInDays: 7
+
 Outputs:
   DemoURL:
+    Description: Public API Gateway URL for the WarmWindow prototype
     Value: !Sub https://${DemoApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/
+  DynamoDBTableName:
+    Description: DynamoDB table storing partitioned queue state and audit records
+    Value: !Ref QueueTable
