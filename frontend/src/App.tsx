@@ -195,6 +195,9 @@ export function App() {
                 onClick={() => {
                   setTab(item.id)
                   announce(`Opened ${item.label}.`)
+                  if (window.innerWidth <= 960) {
+                    window.scrollTo({ top: 0, behavior: 'smooth' })
+                  }
                 }}
               >
                 {item.icon}

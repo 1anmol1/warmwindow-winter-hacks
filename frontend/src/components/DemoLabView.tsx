@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2,
   FlaskConical,
@@ -8,7 +8,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react'
-import { api, clearPassesForVenueLocal, formatIstTime, savePassLocal } from '../lib/api'
+import { api, clearPassesForVenueLocal, formatIstTime, savePassLocal, scrollToOnMobile } from '../lib/api'
 import type { ConcurrencyLabResult, VenueStateView } from '../types'
 import { StatusBadge } from './PassTicket'
 
@@ -43,6 +43,16 @@ export function DemoLabView({
   const [showTech, setShowTech] = useState(false)
   const [lastOutcome, setLastOutcome] = useState<string | null>(null)
   const [showHint, setShowHint] = useState(() => localStorage.getItem('ww_demo_hint_dismissed') !== '1')
+  const outcomeRef = useRef<HTMLDivElement | null>(null)
+  const raceResultRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (lastOutcome) scrollToOnMobile(outcomeRef.current)
+  }, [lastOutcome])
+
+  useEffect(() => {
+    if (labResult) scrollToOnMobile(raceResultRef.current)
+  }, [labResult?.summary.final_db_version])
 
   async function resetScenario() {
     setBusy(true)
@@ -258,7 +268,7 @@ export function DemoLabView({
         )}
 
         {lastOutcome && (
-          <div className="alert alert-ok mb-2" role="status">
+          <div ref={outcomeRef} className="alert alert-ok mb-2" role="status" style={{ scrollMarginTop: 88 }}>
             <CheckCircle2 size={17} />
             <span>{lastOutcome}</span>
           </div>
@@ -447,7 +457,7 @@ export function DemoLabView({
         </div>
 
         {labResult && (
-          <div className="stack-md mt-1">
+          <div ref={raceResultRef} className="stack-md mt-1" style={{ scrollMarginTop: 88 }}>
             <div className={`alert ${labResult.invariant_passed ? 'alert-ok' : 'alert-err'}`} role="status">
               <CheckCircle2 size={18} />
               <div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Accessibility,
   ArrowRight,
@@ -14,7 +14,7 @@ import {
   Users,
   Wind,
 } from 'lucide-react'
-import { api, formatIstTime, savePassLocal } from '../lib/api'
+import { api, formatIstTime, savePassLocal, scrollToOnMobile } from '../lib/api'
 import { COPY } from '../lib/i18n'
 import type {
   Booking,
@@ -72,6 +72,7 @@ export function ReserveView({
     conflicts: number
     version: number
   } | null>(null)
+  const confirmRef = useRef<HTMLDivElement | null>(null)
 
   // Keep earliest arrival valid when venue/slots change
   useEffect(() => {
@@ -84,6 +85,10 @@ export function ReserveView({
       setPreferredSlot(null)
     }
   }, [state?.venue.id, state?.slots.length])
+
+  useEffect(() => {
+    if (confirmation) scrollToOnMobile(confirmRef.current)
+  }, [confirmation?.booking.ref])
 
   // Clear stale confirmation when venue changes
   useEffect(() => {
@@ -545,7 +550,7 @@ export function ReserveView({
             </form>
 
             {confirmation && (
-              <div className="stack-sm mt-1">
+              <div ref={confirmRef} className="stack-sm mt-1" style={{ scrollMarginTop: 88 }}>
                 <div className={`alert ${confirmation.booking.status === 'confirmed' ? 'alert-ok' : 'alert-warn'}`}>
                   <CheckCircle2 size={18} />
                   <div>

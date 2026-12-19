@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, CheckCircle2, Info, Search, Trash2, XCircle } from 'lucide-react'
 import {
   api,
   loadSavedPasses,
   removeSavedPassLocal,
   savePassLocal,
+  scrollToOnMobile,
   updatePassStatusLocal,
 } from '../lib/api'
 import { COPY } from '../lib/i18n'
@@ -47,6 +48,16 @@ export function MyPassView({
   const [newEarliest, setNewEarliest] = useState('10:00')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err' | 'warn'; text: string } | null>(null)
+  const activePassRef = useRef<HTMLElement | null>(null)
+  const msgRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (activePass) scrollToOnMobile(activePassRef.current)
+  }, [activePass?.booking.ref])
+
+  useEffect(() => {
+    if (msg && msg.type === 'err') scrollToOnMobile(msgRef.current)
+  }, [msg])
 
   const slotOptions = activePass?.availableSlots?.length
     ? activePass.availableSlots
@@ -379,14 +390,19 @@ export function MyPassView({
       </div>
 
       {msg && (
-        <div className={`alert ${msg.type === 'ok' ? 'alert-ok' : msg.type === 'err' ? 'alert-err' : 'alert-warn'}`} role="status">
+        <div
+          ref={msgRef}
+          style={{ scrollMarginTop: 88 }}
+          className={`alert ${msg.type === 'ok' ? 'alert-ok' : msg.type === 'err' ? 'alert-err' : 'alert-warn'}`}
+          role="status"
+        >
           <Info size={17} />
           <span>{msg.text}</span>
         </div>
       )}
 
       {activePass && (
-        <section className="panel stack-md">
+        <section ref={activePassRef} className="panel stack-md" style={{ scrollMarginTop: 88 }}>
           <PassTicket
             booking={activePass.booking}
             venueName={activePass.venueName}

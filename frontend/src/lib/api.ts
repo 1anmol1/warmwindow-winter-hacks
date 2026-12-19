@@ -68,6 +68,16 @@ export function removeSavedPassLocal(ref: string): void {
   localStorage.setItem(PASSES_KEY, JSON.stringify(next))
 }
 
+/** On mobile/tablet widths, smoothly bring the updated result section into view. */
+export function scrollToOnMobile(el: HTMLElement | null): void {
+  if (!el || typeof window === 'undefined') return
+  if (window.innerWidth > 960) return
+  const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  window.setTimeout(() => {
+    el.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' })
+  }, 60)
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {})
   headers.set('X-Session-Id', getOrCreateSessionId())

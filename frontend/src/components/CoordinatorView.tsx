@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2,
   CloudSnow,
@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Sliders,
 } from 'lucide-react'
-import { api, formatIstTime, getCoordinatorToken, setCoordinatorToken } from '../lib/api'
+import { api, formatIstTime, getCoordinatorToken, scrollToOnMobile, setCoordinatorToken } from '../lib/api'
 import type { AuditItem, Booking, VenueMode, VenueStateView } from '../types'
 import { StatusBadge } from './PassTicket'
 
@@ -38,6 +38,11 @@ export function CoordinatorView({
   const [auditItems, setAuditItems] = useState<AuditItem[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const msgRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (msg) scrollToOnMobile(msgRef.current)
+  }, [msg])
 
   // Editable venue settings
   const [instructions, setInstructions] = useState(state?.arrival_instructions || '')
@@ -366,7 +371,12 @@ export function CoordinatorView({
         </div>
 
         {msg && (
-          <div className={`alert mt-2 ${msg.type === 'ok' ? 'alert-ok' : 'alert-err'}`} role="status">
+          <div
+            ref={msgRef}
+            style={{ scrollMarginTop: 88 }}
+            className={`alert mt-2 ${msg.type === 'ok' ? 'alert-ok' : 'alert-err'}`}
+            role="status"
+          >
             <CheckCircle2 size={16} />
             <span>{msg.text}</span>
           </div>
