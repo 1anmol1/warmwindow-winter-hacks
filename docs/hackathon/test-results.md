@@ -18,6 +18,11 @@ Warning note: Starlette 1.11.2 emits a deprecation warning recommending `httpx2`
 Command: `npm --prefix frontend ci && npm --prefix frontend run build`
 Result: **PASS** — 0 TypeScript errors, 0 npm vulnerabilities, built in `796ms` (`dist/assets/index-*.js` 266.47 kB / 81.40 kB gzip).
 
-## 4. Not Run Yet
-- `sam validate --lint` / `sam build`: pending Homebrew `aws-sam-cli` installation.
-- Live AWS cloud (`template.yaml` / DynamoDB cloud) & Render staging: pending deployment.
+## 4. AWS SAM Validation & Build
+Command: `SAM_CLI_TELEMETRY=0 sam validate --lint --region ap-south-1 && SAM_CLI_TELEMETRY=0 sam build --region ap-south-1`
+Result: **PASS** — `aws-sam-cli 1.175.0` reports `template.yaml is a valid SAM Template` and `Build Succeeded` for both `QueueFunction` (includes `frontend/dist/`) and `SweepFunction` (`python3.13`, `arm64`, clean `Makefile` build excluding `_local/`, `.dynamodb-local/`, `node_modules/`, `docs/`, `tests/`).
+
+*(Note: local macOS builds produce macOS `arm64` wheels; run `sam build --use-container` or build on Linux before `sam deploy` so `pydantic-core` ships Linux `manylinux` wheels for AWS Lambda.)*
+
+## 5. Not Run Yet
+- Live AWS cloud deployment (`sam deploy --guided` / DynamoDB cloud) & Render staging: waiting on user credentials / Render Blueprint setup.

@@ -49,8 +49,11 @@ Resources:
 
   QueueFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
     Properties:
-      Runtime: python3.12
+      Runtime: python3.13
+      Architectures: [arm64]
       Handler: app.web.handler
       CodeUri: .
       Timeout: 15
@@ -98,8 +101,11 @@ Resources:
 
   SweepFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: makefile
     Properties:
-      Runtime: python3.12
+      Runtime: python3.13
+      Architectures: [arm64]
       Handler: app.sweep.handler
       CodeUri: .
       Timeout: 20
