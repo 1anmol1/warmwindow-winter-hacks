@@ -364,8 +364,8 @@ export function DemoLabView({
           </div>
         )}
 
-        <div className="inline-row">
-          <div className="field" style={{ width: 150 }}>
+        <div className="race-controls">
+          <div className="field">
             <label htmlFor="race-slot">Target window</label>
             <select
               id="race-slot"
@@ -380,7 +380,7 @@ export function DemoLabView({
               ))}
             </select>
           </div>
-          <div className="field" style={{ width: 165 }}>
+          <div className="field">
             <label htmlFor="race-seat">Seat category</label>
             <select
               id="race-seat"
@@ -392,7 +392,7 @@ export function DemoLabView({
               <option value="standard">Standard</option>
             </select>
           </div>
-          <div className="field" style={{ width: 165 }}>
+          <div className="field">
             <label htmlFor="race-count">Simultaneous requests</label>
             <select
               id="race-count"
@@ -409,8 +409,7 @@ export function DemoLabView({
           </div>
           <button
             type="button"
-            className="btn btn-primary"
-            style={{ marginTop: 22 }}
+            className="btn btn-primary race-submit-btn"
             disabled={labRunning}
             onClick={runRace}
           >

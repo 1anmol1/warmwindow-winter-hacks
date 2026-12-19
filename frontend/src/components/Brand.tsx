@@ -27,7 +27,7 @@ export function WinterWindowArtwork() {
       width="100%"
       role="img"
       aria-label="Illustration of a warm lit indoor waiting room window on a calm winter morning"
-      style={{ maxWidth: 370, display: 'block' }}
+      style={{ width: '100%', maxWidth: 370, height: 'auto', display: 'block' }}
     >
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">

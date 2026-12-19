@@ -80,6 +80,7 @@ body.senior-mode {
 html {
   font-size: var(--base-size);
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1156,6 +1157,88 @@ tr:last-child td {
   margin-bottom: 1rem;
 }
 
+/* Responsive helper layout classes */
+.race-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 0.75rem;
+  align-items: end;
+}
+
+.coord-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+}
+.coord-grace-field {
+  width: 160px;
+}
+
+.coord-hours-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+.coord-hours-row .select {
+  width: 112px;
+}
+
+.coord-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.coord-filter-row .input {
+  width: 190px;
+  min-height: 38px;
+}
+.coord-filter-row .select {
+  width: 150px;
+  min-height: 38px;
+}
+
+.pass-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+.reschedule-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.reschedule-row .select {
+  width: 132px;
+}
+
+/* Global grid/flex overflow protection across all pages */
+.panel,
+.panel-muted,
+.metric-card,
+.venue-card,
+.slot-row,
+.ticket,
+.ticket > *,
+.demo-step,
+.arch-node,
+.alert,
+.weather-strip > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.table-wrap {
+  -webkit-overflow-scrolling: touch;
+}
+
+.mono {
+  overflow-wrap: anywhere;
+}
+
 /* Responsive */
 @media (max-width: 960px) {
   .hero {
@@ -1172,51 +1255,208 @@ tr:last-child td {
   .demo-steps {
     grid-template-columns: repeat(2, 1fr);
   }
+  .race-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .race-submit-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
 }
 
 @media (max-width: 640px) {
   .container {
-    padding: 0 0.85rem;
+    padding: 0 0.75rem;
   }
   .prototype-bar {
-    padding: 0.45rem 0.85rem;
+    padding: 0.45rem 0.75rem;
+    font-size: 0.76rem;
+  }
+  .prototype-bar-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+  }
+  .header-inner {
+    padding: 0.55rem 0.75rem;
+    gap: 0.55rem;
+  }
+  /* Wrap all 5 tabs neatly so nothing is clipped off-screen */
+  .nav-tabs {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    overflow-x: visible;
+    padding: 0.3rem;
+  }
+  .nav-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0.32rem 0.55rem;
+    font-size: 0.78rem;
+  }
+  .header-controls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+  .lang-select,
+  .a11y-toggle {
+    width: 100%;
+    justify-content: center;
+    min-height: 40px;
+    font-size: 0.8rem;
   }
   .hero {
-    padding: 1.15rem;
-    gap: 1.1rem;
+    margin: 0.9rem 0;
+    padding: 1.05rem;
+    gap: 1rem;
   }
-  .hero > *,
-  .grid-booking > *,
-  .grid-2 > *,
-  .panel {
-    min-width: 0;
+  .hero h1 {
+    font-size: 1.85rem;
+  }
+  .hero-actions {
+    flex-direction: column;
   }
   .hero-actions .btn {
     width: 100%;
   }
-  .venue-grid,
-  .demo-steps,
-  .metrics-grid {
-    grid-template-columns: 1fr;
+  .hero-foot-note {
+    gap: 0.55rem;
   }
-  .ticket {
-    grid-template-columns: 1fr;
+  .hero-art {
+    padding: 0.7rem;
   }
-  .header-inner {
-    padding: 0.55rem 0.85rem;
+  .weather-strip {
+    padding: 0.75rem 0.85rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
   }
-  .nav-tabs {
-    width: 100%;
-    overflow-x: auto;
-    flex-wrap: nowrap;
-  }
-  .nav-tab {
-    white-space: nowrap;
-    font-size: 0.82rem;
-    padding: 0.35rem 0.65rem;
+  .weather-main {
+    align-items: flex-start;
+    gap: 0.55rem;
   }
   .weather-strip > div {
     text-align: left !important;
+    width: 100%;
+  }
+  .panel {
+    padding: 1rem;
+  }
+  .panel-header {
+    gap: 0.5rem;
+  }
+  .venue-grid,
+  .demo-steps,
+  .metrics-grid,
+  .race-controls {
+    grid-template-columns: 1fr;
+  }
+  .metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+  .metric-card {
+    padding: 0.8rem 0.85rem;
+  }
+  .metric-value {
+    font-size: 1.55rem;
+  }
+  /* Stack slot time above capacity bars cleanly on narrow phones */
+  .slot-row {
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+    padding: 0.75rem;
+  }
+  .slot-row > div:first-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .bar-row {
+    grid-template-columns: 72px 1fr 56px;
+    gap: 0.4rem;
+    font-size: 0.75rem;
+  }
+  .ticket {
+    grid-template-columns: 1fr;
+    padding: 1rem;
+    gap: 1rem;
+  }
+  .ticket-ref {
+    font-size: 1.25rem;
+    word-break: break-all;
+  }
+  .ticket-qr {
+    justify-self: center;
+  }
+  .ticket .inline-row .btn {
+    flex: 1 1 auto;
+  }
+  .pass-actions,
+  .reschedule-row,
+  .coord-inline-form,
+  .coord-hours-row,
+  .coord-filter-row {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+  .pass-actions .btn,
+  .reschedule-row .select,
+  .reschedule-row .btn,
+  .coord-grace-field,
+  .coord-save-btn,
+  .coord-hours-row .select,
+  .coord-hours-row .btn,
+  .coord-filter-row .input,
+  .coord-filter-row .select,
+  .race-submit-btn {
+    width: 100%;
+  }
+  .coord-hours-row span {
+    text-align: center;
+    font-size: 0.82rem;
+    color: var(--ink-muted);
+  }
+  .event-item {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .arch-flow {
+    flex-direction: column;
+    padding: 0.9rem;
+    gap: 0.35rem;
+  }
+  .arch-node {
+    width: 100%;
+  }
+  .arch-arrow {
+    transform: rotate(90deg);
+    line-height: 1;
+  }
+  .site-footer {
+    padding: 1.2rem 0.75rem 1.8rem;
+  }
+  .footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+}
+
+/* Even tighter spacing on very small 360px phones */
+@media (max-width: 390px) {
+  .metrics-grid {
+    grid-template-columns: 1fr;
+  }
+  .header-controls {
+    grid-template-columns: 1fr;
   }
 }
 

@@ -304,7 +304,7 @@ export function MyPassView({
             </div>
           )}
 
-          <div className="inline-row">
+          <div className="pass-actions">
             {activePass.booking.status === 'confirmed' && (
               <button type="button" className="btn btn-primary" disabled={busy} onClick={handleCheckIn}>
                 <CheckCircle2 size={16} /> {t.checkInBtn}
@@ -313,11 +313,10 @@ export function MyPassView({
 
             {(activePass.booking.status === 'confirmed' || activePass.booking.status === 'waiting') && (
               <>
-                <div className="inline-row">
+                <div className="reschedule-row">
                   <select
                     aria-label="New earliest arrival window"
                     className="select"
-                    style={{ width: 132 }}
                     value={newEarliest}
                     onChange={(e) => setNewEarliest(e.target.value)}
                   >

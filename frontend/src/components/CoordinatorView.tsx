@@ -399,8 +399,8 @@ export function CoordinatorView({
                 onChange={(e) => setInstructions(e.target.value)}
               />
             </div>
-            <div className="inline-row">
-              <div className="field" style={{ width: 150 }}>
+            <div className="coord-inline-form">
+              <div className="field coord-grace-field">
                 <label htmlFor="coord-grace">Grace period (min)</label>
                 <input
                   id="coord-grace"
@@ -414,8 +414,7 @@ export function CoordinatorView({
               </div>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ marginTop: 22 }}
+                className="btn btn-secondary btn-sm coord-save-btn"
                 disabled={busy}
                 onClick={saveInstructions}
               >
@@ -431,11 +430,10 @@ export function CoordinatorView({
                 Cannot shrink hours or reduce capacity below already confirmed reservations.
               </p>
             </div>
-            <div className="inline-row">
+            <div className="coord-hours-row">
               <select
                 aria-label="Opening hour"
                 className="select"
-                style={{ width: 110 }}
                 value={startHour}
                 onChange={(e) => setStartHour(Number(e.target.value))}
               >
@@ -449,7 +447,6 @@ export function CoordinatorView({
               <select
                 aria-label="Closing hour"
                 className="select"
-                style={{ width: 110 }}
                 value={endHour}
                 onChange={(e) => setEndHour(Number(e.target.value))}
               >
@@ -547,11 +544,10 @@ export function CoordinatorView({
               Releasing, expiring, or completing a visit frees the seat and triggers automatic FIFO waitlist reconsideration.
             </p>
           </div>
-          <div className="inline-row no-print">
+          <div className="coord-filter-row no-print">
             <input
               type="search"
               className="input"
-              style={{ width: 190, minHeight: 36 }}
               placeholder="Filter WW- ref..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
@@ -559,7 +555,6 @@ export function CoordinatorView({
             <select
               aria-label="Filter by status"
               className="select"
-              style={{ width: 145, minHeight: 36 }}
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
             >
