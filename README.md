@@ -10,8 +10,6 @@ An elderly person or their caregiver reserves a warm indoor seat for a 15-minute
 - **GitHub:** https://github.com/1anmol1/warmwindow-winter-hacks
 - **Stack:** Python (FastAPI, Mangum, Boto3), React + TypeScript + Vite, Amazon DynamoDB, AWS Lambda, API Gateway HTTP API, EventBridge, CloudWatch Logs, AWS SAM (`template.yaml`)
 
-*(Demo video link will be added once uploaded.)*
-
 ---
 
 ## The problem and who it is for
@@ -57,9 +55,10 @@ flowchart LR
   API -. logs .-> CW[CloudWatch Logs]
 ```
 
-**Verified live concurrency runs (real Amazon DynamoDB `warmwindow-prod`, `ap-south-1`):**
-- **6-thread Race Lab:** `1` winner (`10:15 IST`), `3` moved to later windows, `2` waitlisted, `7` `ConditionalCheckFailedException` conflicts recovered, `6` unique refs, DB `v12`, `700.36 ms`.
-- **10-thread Race Lab:** `1` winner (`10:15 IST`), `0` later overflow, `9` waitlisted, `14` `ConditionalCheckFailedException` conflicts recovered, `10` unique refs, DB `v23`, `1059.99 ms`.
+**Verified live on real Amazon DynamoDB (`warmwindow-prod`, `ap-south-1`):**
+- **Dedicated Try Demo promotion flow:** `WW-MYCPKSAD` confirmed `10:15 IST` → `WW-4WHBV72W` waitlisted → cancelled first pass → `WW-4WHBV72W` auto-promoted to `10:15 IST`.
+- **10-thread Race Lab (real DynamoDB):** `1` winner (`10:15 IST`), `4` moved to later windows, `5` waitlisted, `10` `ConditionalCheckFailedException` conflicts recovered, `10` unique refs, DB `v11`, `1256.06 ms`.
+- **10 simultaneous external HTTPS user requests:** all `10` returned `201` (`1` winner at `10:15 IST`, `9` waitlisted, `10` unique refs).
 
 **Verified local runs (official AWS DynamoDB Local 3.3.2):**
 - 10-thread race: `1` winner, `4` later-window moves, `5` waitlisted, `20` conflicts recovered, `11` `EVENT#` audit items queried, `1` auto-promotion on release, `ttl` verified on sandbox item.
@@ -70,9 +69,9 @@ flowchart LR
 ## Try the demo
 
 1. Open the app and click **Try Demo** (each browser gets an isolated sandbox partition).
-2. Click **Step 1 — Reserve 10:15** to take the last accessible seat.
-3. Click **Step 2 — Send 2nd request** to watch it enter the waiting list instead of double-booking.
-4. Click **Step 3 — Release & promote** to free the seat and promote the waiting visitor automatically.
+2. Click **Step 1 — Reserve 10:15** (loads the dedicated promotion scenario where `10:15 IST` is the final accessible seat, then reserves it).
+3. Click **Step 2 — Send 2nd request** to watch it genuinely join the **waiting list** instead of double-booking or spilling forward.
+4. Click **Step 3 — Release & promote** to free `10:15 IST` and watch the waiting request get **promoted automatically**.
 5. Scroll down to test **6 or 10 simultaneous requests** for the same last seat (click **Show technical details** for DB versions, conflict counts, and timings).
 
 ---
@@ -108,7 +107,7 @@ DATABASE_MODE=dynamodb_local DYNAMODB_ENDPOINT_URL=http://127.0.0.1:8001 python 
 python -m pytest -v
 ```
 
-Latest run: **23 passed, 0 failed** (1 Starlette `httpx` deprecation warning). Summary in [`docs/hackathon/test-results.md`](docs/hackathon/test-results.md).
+Latest run: **24 passed, 0 failed** (1 Starlette `httpx` deprecation warning). Summary in [`docs/hackathon/test-results.md`](docs/hackathon/test-results.md).
 
 ---
 

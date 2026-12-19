@@ -106,7 +106,7 @@ class ConcurrencyLabRequest(BaseModel):
 
 class ResetSessionRequest(BaseModel):
     venue_id: Optional[str] = Field(default=None, max_length=64)
-    scenario: Literal["default", "last_accessible"] = "last_accessible"
+    scenario: Literal["default", "last_accessible", "waitlist_promotion"] = "last_accessible"
 
 
 class RecommendRequest(BaseModel):

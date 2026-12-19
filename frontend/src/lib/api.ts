@@ -215,7 +215,10 @@ export const api = {
     apiFetch<{ audit_items: AuditItem[]; storage_mode: string }>(
       `/api/coordinator/audit?venue_id=${encodeURIComponent(venueId)}`,
     ),
-  resetDemo: (venueId: string, scenario: 'default' | 'last_accessible' = 'last_accessible') =>
+  resetDemo: (
+    venueId: string,
+    scenario: 'default' | 'last_accessible' | 'waitlist_promotion' = 'waitlist_promotion',
+  ) =>
     apiFetch<{ session_id: string; version: number; state: VenueStateView }>('/api/demo/reset', {
       method: 'POST',
       body: JSON.stringify({ venue_id: venueId, scenario }),

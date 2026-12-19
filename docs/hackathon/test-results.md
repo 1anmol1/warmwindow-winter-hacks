@@ -6,13 +6,14 @@ Environment: macOS arm64, Python 3.13.4, Node v25.2.1, Java 17.0.9, AWS SAM CLI 
 - `GET /` → `200 OK` (`2.32s` initial cold start), `GET /api/health` → `200 OK` (`0.88s`), `storage.mode = "dynamodb"`, `table = "warmwindow-prod"`, `ephemeral_storage_warning = false`.
 - Static assets: JS (`200 OK`, `266,473` bytes), CSS (`200 OK`, `16,904` bytes), SVG favicon (`200 OK`, `628` bytes).
 - Live Open-Meteo weather (New Delhi): `13.9°C` (feels like `13.3°C`), `is_live: true`, `is_chilly: true`.
-- Visitor lifecycle on real Amazon DynamoDB: reset (`v1`), Step 1 reserve `10:15` (`v2`, confirmed), Step 2 second request (`10:30`, no double-book), Step 3 cancel (`cancelled`), unauth coordinator (`401`), demo coordinator Cold Wave (`200`).
-- **6-thread Race Lab (real Amazon DynamoDB):** `confirmed_in_target_slot=1, confirmed_in_later_slot=3, waitlisted=2, conflicts=7, unique_refs=6, final_db_version=12, total_elapsed_ms=700.36`.
-- **10-thread Race Lab (real Amazon DynamoDB):** `confirmed_in_target_slot=1, confirmed_in_later_slot=0, waitlisted=9, conflicts=14, unique_refs=10, final_db_version=23, total_elapsed_ms=1059.99`.
+- **Try Demo `waitlist_promotion` scenario (live DynamoDB):** `WW-MYCPKSAD` (`10:15`) → `WW-4WHBV72W` (`waiting`) → cancel → auto-promoted `WW-4WHBV72W` to `10:15 IST`.
+- **Normal `last_accessible` spillover + companion pairing + My Pass + reschedule + check-in + coordinator:** PASS (`403` bad key, `404` cross-session, `401` unauth coordinator, `403` cross-session coordinator, `200` Cold Wave & complete).
+- **10-thread Race Lab (real Amazon DynamoDB):** `confirmed_in_target_slot=1, confirmed_in_later_slot=4, waitlisted=5, conflicts=10, unique_refs=10, final_db_version=11, total_elapsed_ms=1256.06`.
+- **10 simultaneous external HTTPS user requests (`POST /api/reservations`):** `statuses={201}, winners=1, waiting=9, unique_refs=10, wall_ms=4115.7`.
 
 ## 2. Backend, Security & Concurrency (`pytest`)
 Command: `.venv/bin/python -m pytest -v`
-Result: **23 passed, 0 failed, 1 warning** (3.92s) — warning is Starlette `1.11.2` deprecation for `httpx` inside `TestClient` (test-only).
+Result: **24 passed, 0 failed, 1 warning** (4.00s) — warning is Starlette `1.11.2` deprecation for `httpx` inside `TestClient` (test-only).
 
 ## 3. Official AWS DynamoDB Local 3.3.2
 - 10-thread race: `winners=1, later=4, waitlisted=5, unique_refs=10, conflicts=20, audits=11, has_ttl=True, promoted=1`.

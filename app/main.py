@@ -1,7 +1,7 @@
 """WarmWindow 2.0 FastAPI application.
 
 Serves both the structured JSON API (/api/*) and the built React SPA (frontend/dist)
-so local development and Render deployment run reliably from a single service.
+so local development and AWS Lambda deployments run cleanly from one package.
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ logger = logging.getLogger("warmwindow")
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
 
 
-# Simple per-process sliding-window rate limiter (works on single-instance Render).
+# Simple per-process sliding-window rate limiter (works on single-instance dev/servers).
 # On multi-instance AWS Lambda, API Gateway HTTP API throttling provides the distributed cap.
 class RateLimiter:
     def __init__(self) -> None:

@@ -907,20 +907,31 @@ def seed_state(venue_id: str = "pune-pension", scenario: str = "last_accessible"
     if len(meta["default_slots"]) > 2:
         reserve(s, meta["default_slots"][2], "standard", actor="system")
         reserve(s, meta["default_slots"][2], "standard", actor="system")
-    # In the default last_accessible scenario, leave 1 accessible seat at 10:15 (pre-fill extras if venue has >1)
-    if scenario == "last_accessible" and "10:15" in meta["default_slots"]:
+    # In last_accessible / waitlist_promotion, leave exactly 1 accessible seat at 10:15.
+    if scenario in ("last_accessible", "waitlist_promotion") and "10:15" in meta["default_slots"]:
         slot_1015 = next(sl for sl in s["slots"] if sl["time"] == "10:15")
         for _ in range(max(0, slot_1015["accessible_total"] - 1)):
             reserve(s, "10:15", "accessible", actor="system")
-        # Leave 1 standard seat open too for comparison
         for _ in range(max(0, slot_1015["standard_total"] - 1)):
             reserve(s, "10:15", "standard", actor="system")
-        # Put one waiting example? Better to leave 10:15 ready with exactly 1 accessible seat free!
+        # In the dedicated waitlist_promotion demo scenario, also fill later accessible seats
+        # so 10:15 is genuinely the final accessible seat and a second request joins the waitlist.
+        if scenario == "waitlist_promotion":
+            for sl in s["slots"]:
+                if sl["time"] > "10:15":
+                    for _ in range(sl["accessible_total"]):
+                        reserve(s, sl["time"], "accessible", actor="system")
     s["events"] = []
+    if scenario == "waitlist_promotion":
+        label = "waitlist promotion demo — 1 final accessible seat left at 10:15 IST"
+    elif scenario == "last_accessible":
+        label = "1 accessible seat left at 10:15 IST"
+    else:
+        label = "standard morning load"
     _log_event(
         s,
         "seeded",
-        f"Fictional winter morning loaded for {meta['short_name']} ({'1 accessible seat left at 10:15 IST' if scenario == 'last_accessible' else 'standard morning load'})",
+        f"Fictional winter morning loaded for {meta['short_name']} ({label})",
         actor="system",
     )
     return copy.deepcopy(s)

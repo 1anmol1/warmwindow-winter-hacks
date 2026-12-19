@@ -505,3 +505,23 @@ def test_dynamodb_mode_does_not_autocreate_missing_table():
     with unittest.mock.patch.object(store.client, "describe_table", side_effect=err):
         with pytest.raises(RuntimeError, match="does not create tables at runtime"):
             store.ensure_table()
+
+
+def test_waitlist_promotion_demo_scenario_end_to_end():
+    # Normal last_accessible scenario preserves spillover to 10:30
+    s_normal = seed_state("pune-pension", scenario="last_accessible")
+    b1_n, _, _ = reserve(s_normal, "10:15", "accessible", preferred_slot="10:15")
+    b2_n, _, _ = reserve(s_normal, "10:15", "accessible", preferred_slot="10:15")
+    assert b1_n["status"] == "confirmed" and b1_n["slot"] == "10:15"
+    assert b2_n["status"] == "confirmed" and b2_n["slot"] == "10:30"
+
+    # Dedicated waitlist_promotion scenario genuinely produces waiting -> auto-promoted
+    s_demo = seed_state("pune-pension", scenario="waitlist_promotion")
+    first, _, _ = reserve(s_demo, "10:15", "accessible", preferred_slot="10:15")
+    second, _, _ = reserve(s_demo, "10:15", "accessible", preferred_slot="10:15")
+    assert first["status"] == "confirmed" and first["slot"] == "10:15"
+    assert second["status"] == "waiting" and second["slot"] is None
+
+    _, promoted = transition_status(s_demo, first["ref"], "cancelled", actor="visitor")
+    assert [p["ref"] for p in promoted] == [second["ref"]]
+    assert second["status"] == "confirmed" and second["slot"] == "10:15"

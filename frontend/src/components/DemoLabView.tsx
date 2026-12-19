@@ -53,10 +53,12 @@ export function DemoLabView({
     setStep(0)
     setLabResult(null)
     try {
-      const res = await api.resetDemo(venueId, 'last_accessible')
+      const res = await api.resetDemo(venueId, 'waitlist_promotion')
       clearPassesForVenueLocal(venueId)
       onStateChange(res.state)
-      announce('Isolated demo session reset with 1 accessible seat open at 10:15 IST.')
+      const note = 'Demo reset: 10:15 IST holds the final accessible seat for the morning.'
+      setLastOutcome(note)
+      announce(note)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Reset failed.')
     } finally {
@@ -68,6 +70,10 @@ export function DemoLabView({
     setBusy(true)
     setError(null)
     try {
+      // Load the dedicated promotion scenario so Step 2 genuinely hits the waitlist
+      // and Step 3 triggers automatic FIFO promotion using normal allocation rules.
+      await api.resetDemo(venueId, 'waitlist_promotion')
+      clearPassesForVenueLocal(venueId)
       const res = await api.createReservation({
         venue_id: venueId,
         earliest_arrival: '10:15',
@@ -239,6 +245,10 @@ export function DemoLabView({
             <span>{error}</span>
           </div>
         )}
+
+        <div className="panel-muted small mb-2">
+          <strong>About this demo:</strong> Normal browsing keeps later windows open so visitors can spill forward. In Step 1 below, this isolated sandbox fills later accessible seats so <strong>10:15 IST</strong> holds the final accessible seat — letting you watch real waitlisting and automatic FIFO promotion.
+        </div>
 
         <div className="demo-steps">
           <div className={`demo-step ${step >= 1 ? 'done' : ''}`}>

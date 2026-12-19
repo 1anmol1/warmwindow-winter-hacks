@@ -9,5 +9,5 @@ In line with the WeMakeDevs AWS Winter Hacks rules requiring disclosure of AI co
 2. **WarmWindow 2.0 refactor & submission cleanup (`3b80997` onward, 19 Dec 2026):**
    - **Google Antigravity (Gemini)** assisted with the FastAPI backend, React/TypeScript/Vite UI, composite-key Boto3 store, DynamoDB Local 3.3.2 verification, EventBridge expiry sweep, sandbox TTL, fail-closed production guards, chunked payload cap, EN/HI/MR booking strings, expanded 23-test `pytest` suite, cleanup on branch `submission-cleanup`, README rewrite, and local-only submission drafts.
 3. **Participant review & ownership:**
-   - Anmol Patil chose the problem statement, directed the product and compliance decisions, verified the Hindi/Marathi booking strings, handles cloud/Render credentials personally, records the demo video, and submits the final entry.
+   - Anmol Patil chose the problem statement, directed the product and compliance decisions, verified the Hindi/Marathi booking strings, handles AWS deployment credentials personally, records the demo video, and submits the final entry.
    - No employer code, data, or credentials are used.

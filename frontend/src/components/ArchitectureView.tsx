@@ -38,8 +38,8 @@ export function ArchitectureView({ meta }: { meta: AppMeta | null }) {
           </div>
           <span className="arch-arrow">→</span>
           <div className="arch-node">
-            <strong>FastAPI / Lambda</strong>
-            <span>Auth, Engine, Weather</span>
+            <strong>API Gateway + Lambda</strong>
+            <span>HTTP API · Mangum (py3.13)</span>
           </div>
           <span className="arch-arrow">→</span>
           <div className="arch-node">
@@ -48,14 +48,53 @@ export function ArchitectureView({ meta }: { meta: AppMeta | null }) {
           </div>
           <span className="arch-arrow">→</span>
           <div className="arch-node">
-            <strong>DynamoDB Protocol</strong>
-            <span>{storage?.is_real_aws_cloud ? 'Amazon DynamoDB' : storage?.is_official_dynamodb_local ? 'Official DynamoDB Local' : 'Local SQLite Adapter'}</span>
+            <strong>{storage?.is_real_aws_cloud ? 'Amazon DynamoDB' : storage?.is_official_dynamodb_local ? 'DynamoDB Local' : 'Local SQLite Adapter'}</strong>
+            <span>{storage?.is_real_aws_cloud ? `${storage.table_name} · TTL enabled` : 'Composite pk + sk'}</span>
           </div>
-          <span className="arch-arrow">⇢</span>
-          <div className="arch-node optional">
-            <strong>EventBridge + SAM</strong>
-            <span>5-min Expiry Sweep &amp; Logs</span>
+          <span className="arch-arrow">→</span>
+          <div className="arch-node">
+            <strong>EventBridge + Logs</strong>
+            <span>5-min Sweep · 7d Retention</span>
           </div>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>AWS Resource (`template.yaml`)</th>
+                <th>Role in WarmWindow</th>
+                <th>Configuration</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Amazon API Gateway (HTTP API)</strong></td>
+                <td>Public HTTPS entry point with distributed request throttling</td>
+                <td className="mono">10 RPS / burst 20</td>
+              </tr>
+              <tr>
+                <td><strong>AWS Lambda (`QueueFunction`)</strong></td>
+                <td>Serves both FastAPI `/api/*` and the built React app</td>
+                <td className="mono">python3.13 · arm64 · 256 MB</td>
+              </tr>
+              <tr>
+                <td><strong>Amazon DynamoDB (`QueueTable`)</strong></td>
+                <td>Atomic queue state, audit log &amp; sandbox auto-cleanup</td>
+                <td className="mono">PAY_PER_REQUEST · pk/sk · TTL</td>
+              </tr>
+              <tr>
+                <td><strong>Amazon EventBridge + `SweepFunction`</strong></td>
+                <td>Expires overdue non-sandbox bookings &amp; promotes waitlist</td>
+                <td className="mono">rate(5 minutes) · 128 MB</td>
+              </tr>
+              <tr>
+                <td><strong>CloudWatch Logs &amp; IAM</strong></td>
+                <td>Structured Lambda logs &amp; table-scoped least privilege</td>
+                <td className="mono">7-day retention · 1 table ARN</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -142,7 +181,7 @@ export function ArchitectureView({ meta }: { meta: AppMeta | null }) {
             <li>A waiting seat reservation is NOT a guaranteed government service counter appointment.</li>
             <li>Single-item versioned queue state is ideal per venue/day demo volume; high-traffic production centres would shard by window or use DynamoDB transactions.</li>
             <li>Weather context from Open-Meteo is coarse city data, not medical advice or a safety guarantee.</li>
-            <li>Free-tier Render services experience cold starts and ephemeral local disk if live DynamoDB is not attached.</li>
+            <li>First request after idle time may experience an AWS Lambda cold start (~1–3 seconds).</li>
           </ul>
         </section>
       </div>
