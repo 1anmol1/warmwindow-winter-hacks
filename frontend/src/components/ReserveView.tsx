@@ -2,19 +2,22 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Accessibility,
   ArrowRight,
+  CalendarClock,
   CheckCircle2,
   CloudSnow,
   Clock,
   Info,
   MapPin,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Thermometer,
   Users,
   Wind,
+  X,
 } from 'lucide-react'
-import { api, formatIstTime, savePassLocal, scrollToOnMobile } from '../lib/api'
+import { api, formatIstTime, loadSavedPasses, savePassLocal, scrollToOnMobile } from '../lib/api'
 import { COPY } from '../lib/i18n'
 import type {
   Booking,
@@ -72,7 +75,14 @@ export function ReserveView({
     conflicts: number
     version: number
   } | null>(null)
+  const [duplicateModal, setDuplicateModal] = useState<{
+    ref: string
+    venueName: string
+    slot: string | null
+    status: Booking['status']
+  } | null>(null)
   const confirmRef = useRef<HTMLDivElement | null>(null)
+  const venueSectionRef = useRef<HTMLElement | null>(null)
   // Synchronous ref guard prevents rapid multi-clicks before React disables the button.
   const inFlightRef = useRef(false)
   // Stable idempotency key per booking attempt so retries/parallel submits return the same pass.
@@ -105,10 +115,21 @@ export function ReserveView({
   // Clear stale confirmation when venue changes
   useEffect(() => {
     setConfirmation(null)
+    setDuplicateModal(null)
     setError(null)
     setRec(null)
     setPreferredSlot(null)
   }, [selectedVenueId])
+
+  // Close modal with Escape key
+  useEffect(() => {
+    if (!duplicateModal) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDuplicateModal(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [duplicateModal])
 
   // Auto-calculate recommendation whenever visitor adjusts parameters
   useEffect(() => {
@@ -137,21 +158,32 @@ export function ReserveView({
     }
   }, [selectedVenueId, earliest, seatType, withCompanion, travelBuffer, preferredSlot, state?.analytics.capacity.available])
 
-  async function handleReserve(e: React.FormEvent) {
-    e.preventDefault()
-    if (inFlightRef.current) return
-    if (!state || !earliest) {
-      const msg = 'Choose a venue and arrival time first.'
-      setError(msg)
-      announce(msg, 'err')
-      return
+  function findActiveExistingBooking() {
+    const activeStatuses = new Set(['confirmed', 'waiting', 'checked_in'])
+    if (confirmation && activeStatuses.has(confirmation.booking.status) && state) {
+      return {
+        ref: confirmation.booking.ref,
+        venueName: state.venue.short_name,
+        slot: confirmation.booking.slot,
+        status: confirmation.booking.status,
+      }
     }
-    if (!state.slots.some((s) => s.time === earliest)) {
-      const msg = 'Selected arrival time is outside current hours. Pick another window.'
-      setError(msg)
-      announce(msg, 'err')
-      return
+    const saved = loadSavedPasses().find(
+      (p) => p.venue_id === selectedVenueId && activeStatuses.has(p.status),
+    )
+    if (saved) {
+      return {
+        ref: saved.ref,
+        venueName: state?.venue.short_name || saved.venue_name,
+        slot: saved.slot,
+        status: saved.status,
+      }
     }
+    return null
+  }
+
+  async function submitReservation() {
+    if (inFlightRef.current || !state) return
     inFlightRef.current = true
     setError(null)
     setSubmitting(true)
@@ -206,6 +238,30 @@ export function ReserveView({
       inFlightRef.current = false
       setSubmitting(false)
     }
+  }
+
+  async function handleReserve(e: React.FormEvent) {
+    e.preventDefault()
+    if (inFlightRef.current) return
+    if (!state || !earliest) {
+      const msg = 'Choose a venue and arrival time first.'
+      setError(msg)
+      announce(msg, 'err')
+      return
+    }
+    if (!state.slots.some((s) => s.time === earliest)) {
+      const msg = 'Selected arrival time is outside current hours. Pick another window.'
+      setError(msg)
+      announce(msg, 'err')
+      return
+    }
+    const existing = findActiveExistingBooking()
+    if (existing) {
+      setDuplicateModal(existing)
+      announce(`Active pass ${existing.ref} found — choose an option.`)
+      return
+    }
+    await submitReservation()
   }
 
   const winterModeBadge =
@@ -360,7 +416,7 @@ export function ReserveView({
       )}
 
       {/* Step 1: Choose Venue */}
-      <section id="booking-flow" className="panel">
+      <section id="booking-flow" ref={venueSectionRef} className="panel" style={{ scrollMarginTop: 84 }}>
         <div className="panel-header">
           <div>
             <h2>{t.step1Title}</h2>
@@ -694,6 +750,84 @@ export function ReserveView({
               <strong>Arrival guidance ({state.venue.short_name}):</strong> {state.arrival_instructions}
             </div>
           </section>
+        </div>
+      )}
+
+      {duplicateModal && (
+        <div
+          className="modal-backdrop no-print"
+          role="presentation"
+          onClick={() => setDuplicateModal(null)}
+        >
+          <div
+            className="modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dup-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-between">
+              <h3 id="dup-modal-title">You already have an active pass</h3>
+              <button
+                type="button"
+                className="modal-close"
+                aria-label="Close dialog"
+                onClick={() => setDuplicateModal(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="muted">
+              Active reservation <strong className="mono">{duplicateModal.ref}</strong> at{' '}
+              <strong>{duplicateModal.venueName}</strong> (
+              {duplicateModal.slot ? `${duplicateModal.slot} IST` : 'Waiting list'}). We didn&apos;t
+              create a duplicate booking. What would you like to do?
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={() => {
+                  setDuplicateModal(null)
+                  announce('Opened My Pass to change time or manage.')
+                  onNavigate('pass')
+                }}
+              >
+                <CalendarClock size={16} /> Change time / manage pass
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-block"
+                onClick={() => {
+                  setDuplicateModal(null)
+                  venueSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  announce('Choose a different service centre.')
+                }}
+              >
+                <MapPin size={16} /> Change location
+              </button>
+              <button
+                type="button"
+                className="btn btn-amber btn-block"
+                onClick={() => {
+                  setDuplicateModal(null)
+                  void submitReservation()
+                }}
+              >
+                <Plus size={16} /> Book another seat anyway
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-block"
+                onClick={() => {
+                  setDuplicateModal(null)
+                  announce('Kept your existing reservation.')
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
