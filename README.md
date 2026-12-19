@@ -7,6 +7,7 @@
 An elderly person or their caregiver reserves a warm indoor seat for a 15-minute window instead of standing outside in the cold.
 
 - **Live App (AWS API Gateway + Lambda + DynamoDB, `ap-south-1`):** https://gk4w4njem4.execute-api.ap-south-1.amazonaws.com/
+- **Demo Video (YouTube):** https://youtu.be/uIkO-qDBmF0
 - **GitHub:** https://github.com/1anmol1/warmwindow-winter-hacks
 - **Stack:** Python (FastAPI, Mangum, Boto3), React + TypeScript + Vite, Amazon DynamoDB, AWS Lambda, API Gateway HTTP API, EventBridge, CloudWatch Logs, AWS SAM (`template.yaml`)
 
