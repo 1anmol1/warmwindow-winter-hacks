@@ -1,4 +1,4 @@
-import json, os, logging
+import json, os, logging, base64
 from pathlib import Path
 from .engine import reserve,cancel,seed
 from .store import Store
@@ -29,5 +29,8 @@ def handler(event,context):
     global _store
     if _store is None: _store=Store()
     method=event['requestContext']['http']['method']; path=event.get('rawPath','/')
-    code,headers,body=route(_store,method,path,event.get('body'))
+    body=event.get('body')
+    if event.get('isBase64Encoded') and body: body=base64.b64decode(body).decode('utf-8')
+    if body and len(body.encode())>4096: return {'statusCode':413,'headers':{'Content-Type':'application/json'},'body':'{"error":"Payload too large"}'}
+    code,headers,body=route(_store,method,path,body)
     return {'statusCode':code,'headers':headers,'body':body}
