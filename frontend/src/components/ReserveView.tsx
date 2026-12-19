@@ -143,6 +143,7 @@ export function ReserveView({
         ref: res.booking.ref,
         venue_id: selectedVenueId,
         venue_name: state.venue.name,
+        date_ist: res.state.date_ist,
         manage_key: res.manage_key,
         visitor_token: res.visitor_token,
         slot: res.booking.slot,

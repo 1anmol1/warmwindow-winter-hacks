@@ -63,6 +63,11 @@ export function clearPassesForVenueLocal(venueId: string): void {
   localStorage.setItem(PASSES_KEY, JSON.stringify(next))
 }
 
+export function removeSavedPassLocal(ref: string): void {
+  const next = loadSavedPasses().filter((p) => p.ref !== ref)
+  localStorage.setItem(PASSES_KEY, JSON.stringify(next))
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {})
   headers.set('X-Session-Id', getOrCreateSessionId())
@@ -132,9 +137,13 @@ export const api = {
       write_meta: { version: number; retries: number; conflicts: number; elapsed_ms: number }
       state: VenueStateView
     }>('/api/reservations', { method: 'POST', body: JSON.stringify(body) }),
-  lookupReservation: (venueId: string, body: { ref: string; manage_key?: string; visitor_token?: string }) =>
+  lookupReservation: (
+    venueId: string,
+    body: { ref: string; manage_key?: string; visitor_token?: string; date_ist?: string },
+  ) =>
     apiFetch<{
       booking: Booking
+      date_ist: string
       wait_position_in_category: number | null
       venue: VenueStateView['venue']
       arrival_instructions: string
@@ -144,27 +153,49 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  cancelReservation: (body: { venue_id: string; ref: string; manage_key?: string; visitor_token?: string }) =>
-    apiFetch<{ booking: Booking; promoted: Booking[]; state: VenueStateView }>('/api/reservations/cancel', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  cancelReservation: (body: {
+    venue_id: string
+    ref: string
+    manage_key?: string
+    visitor_token?: string
+    date_ist?: string
+  }) =>
+    apiFetch<{ booking: Booking; date_ist: string; promoted: Booking[]; state: VenueStateView }>(
+      '/api/reservations/cancel',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
   rescheduleReservation: (body: {
     venue_id: string
     ref: string
     new_earliest_arrival: string
     manage_key?: string
     visitor_token?: string
+    date_ist?: string
   }) =>
-    apiFetch<{ booking: Booking; promoted: Booking[]; state: VenueStateView }>('/api/reservations/reschedule', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  checkInReservation: (body: { venue_id: string; ref: string; manage_key?: string; visitor_token?: string }) =>
-    apiFetch<{ booking: Booking; state: VenueStateView }>('/api/reservations/check-in', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    apiFetch<{ booking: Booking; date_ist: string; promoted: Booking[]; state: VenueStateView }>(
+      '/api/reservations/reschedule',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
+  checkInReservation: (body: {
+    venue_id: string
+    ref: string
+    manage_key?: string
+    visitor_token?: string
+    date_ist?: string
+  }) =>
+    apiFetch<{ booking: Booking; date_ist: string; state: VenueStateView }>(
+      '/api/reservations/check-in',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    ),
   coordinatorLogin: (mode: 'demo_session' | 'passcode', passcode?: string) =>
     apiFetch<{ token: string; scope: string; session_id: string; note?: string }>('/api/coordinator/login', {
       method: 'POST',

@@ -202,6 +202,7 @@ export interface SavedPass {
   ref: string
   venue_id: string
   venue_name: string
+  date_ist?: string
   manage_key?: string | null
   visitor_token?: string
   slot: string | null

@@ -91,6 +91,7 @@ export function DemoLabView({
         ref: res.booking.ref,
         venue_id: venueId,
         venue_name: res.state.venue.name,
+        date_ist: res.state.date_ist,
         manage_key: res.manage_key,
         visitor_token: res.visitor_token,
         slot: res.booking.slot,

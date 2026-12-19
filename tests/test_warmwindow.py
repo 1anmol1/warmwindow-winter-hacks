@@ -525,3 +525,40 @@ def test_waitlist_promotion_demo_scenario_end_to_end():
     _, promoted = transition_status(s_demo, first["ref"], "cancelled", actor="visitor")
     assert [p["ref"] for p in promoted] == [second["ref"]]
     assert second["status"] == "confirmed" and second["slot"] == "10:15"
+
+
+def test_lookup_and_manage_across_midnight_date_rollover(test_env):
+    from datetime import datetime, timedelta
+    from app.engine import IST
+
+    store, client, _ = test_env
+    sid, vid = "s-midnight01", "pune-pension"
+    yesterday = (datetime.now(IST) - timedelta(days=1)).strftime("%Y-%m-%d")
+
+    # Seed a booking under yesterday's DATE# partition
+    (b, mk, _), _, _ = store.mutate(
+        sid,
+        vid,
+        lambda s: reserve(s, "10:15", "accessible", preferred_slot="10:15"),
+        date_ist=yesterday,
+    )
+    headers = {"X-Session-Id": sid}
+
+    # Lookup WITHOUT passing date_ist still finds yesterday's booking cleanly!
+    lk = client.post(
+        f"/api/reservations/lookup?venue_id={vid}",
+        headers=headers,
+        json={"ref": b["ref"], "manage_key": mk},
+    )
+    assert lk.status_code == 200
+    assert lk.json()["date_ist"] == yesterday
+    assert lk.json()["booking"]["ref"] == b["ref"]
+
+    # Cancel using returned visitor_token succeeds against yesterday's partition!
+    cn = client.post(
+        "/api/reservations/cancel",
+        headers=headers,
+        json={"venue_id": vid, "ref": b["ref"], "visitor_token": lk.json()["visitor_token"], "date_ist": yesterday},
+    )
+    assert cn.status_code == 200
+    assert cn.json()["booking"]["status"] == "cancelled"

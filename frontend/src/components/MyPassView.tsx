@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, CheckCircle2, Info, Search, XCircle } from 'lucide-react'
-import { api, loadSavedPasses, savePassLocal, updatePassStatusLocal } from '../lib/api'
+import { CalendarClock, CheckCircle2, Info, Search, Trash2, XCircle } from 'lucide-react'
+import {
+  api,
+  loadSavedPasses,
+  removeSavedPassLocal,
+  savePassLocal,
+  updatePassStatusLocal,
+} from '../lib/api'
 import { COPY } from '../lib/i18n'
 import type { Booking, Language, SavedPass, VenueMeta, VenueStateView } from '../types'
 import { PassTicket, StatusBadge } from './PassTicket'
@@ -31,6 +37,7 @@ export function MyPassView({
     booking: Booking
     venueName: string
     venueId: string
+    dateIst: string
     instructions: string
     waitPosition: number | null
     visitorToken: string
@@ -49,25 +56,42 @@ export function MyPassView({
     ref: string,
     manageKey?: string | null,
     visitorToken?: string,
+    dateIst?: string,
   ) {
     setMsg(null)
     setBusy(true)
+    const refNorm = ref.trim().toUpperCase()
     try {
       const res = await api.lookupReservation(venueId, {
-        ref: ref.trim().toUpperCase(),
+        ref: refNorm,
         manage_key: manageKey || undefined,
         visitor_token: visitorToken,
+        date_ist: dateIst,
       })
       setActivePass({
         booking: res.booking,
         venueName: res.venue.name,
         venueId: res.venue.id,
+        dateIst: res.date_ist,
         instructions: res.arrival_instructions,
         waitPosition: res.wait_position_in_category,
         visitorToken: res.visitor_token,
         manageKey,
       })
-      updatePassStatusLocal(res.booking.ref, res.booking.status, res.booking.slot)
+      savePassLocal({
+        ref: res.booking.ref,
+        venue_id: res.venue.id,
+        venue_name: res.venue.name,
+        date_ist: res.date_ist,
+        manage_key: manageKey,
+        visitor_token: res.visitor_token,
+        slot: res.booking.slot,
+        seat_type: res.booking.seat_type,
+        with_companion: res.booking.with_companion,
+        status: res.booking.status,
+        earliest_arrival: res.booking.earliest_arrival,
+        created_at: res.booking.created_at,
+      })
       setSavedPasses(loadSavedPasses())
       setMsg({ type: 'ok', text: `Loaded live status for ${res.booking.ref}.` })
       announce(`Loaded pass ${res.booking.ref}.`)
@@ -82,7 +106,18 @@ export function MyPassView({
 
   async function handleFormLookup(e: React.FormEvent) {
     e.preventDefault()
-    await doLookup(lookupVenue, lookupRef, lookupKey)
+    const refNorm = lookupRef.trim().toUpperCase()
+    const saved = savedPasses.find((p) => p.ref === refNorm)
+    const targetVenue = saved?.venue_id || lookupVenue
+    const keyToUse = lookupKey.trim() || saved?.manage_key || undefined
+    const tokenToUse = saved?.visitor_token
+    if (!keyToUse && !tokenToUse) {
+      const text = 'Paste the manage key from your confirmation to open this pass.'
+      setMsg({ type: 'err', text })
+      announce(text, 'err')
+      return
+    }
+    await doLookup(targetVenue, refNorm, keyToUse, tokenToUse, saved?.date_ist)
   }
 
   async function handleCancel() {
@@ -95,6 +130,7 @@ export function MyPassView({
         ref: activePass.booking.ref,
         visitor_token: activePass.visitorToken,
         manage_key: activePass.manageKey || undefined,
+        date_ist: activePass.dateIst,
       })
       if (activePass.venueId === selectedVenueId) onStateChange(res.state)
       setActivePass({ ...activePass, booking: res.booking, waitPosition: null })
@@ -123,6 +159,7 @@ export function MyPassView({
         ref: activePass.booking.ref,
         visitor_token: activePass.visitorToken,
         manage_key: activePass.manageKey || undefined,
+        date_ist: activePass.dateIst,
       })
       if (activePass.venueId === selectedVenueId) onStateChange(res.state)
       setActivePass({ ...activePass, booking: res.booking })
@@ -148,6 +185,7 @@ export function MyPassView({
         new_earliest_arrival: newEarliest,
         visitor_token: activePass.visitorToken,
         manage_key: activePass.manageKey || undefined,
+        date_ist: activePass.dateIst,
       })
       if (activePass.venueId === selectedVenueId) onStateChange(res.state)
       setActivePass({ ...activePass, booking: res.booking })
@@ -227,14 +265,13 @@ export function MyPassView({
               />
             </div>
             <div className="field">
-              <label htmlFor="lookup-key">Manage key (from confirmation)</label>
+              <label htmlFor="lookup-key">Manage key (optional if saved on this device)</label>
               <input
                 id="lookup-key"
                 className="input mono"
                 placeholder="Paste manage key"
                 value={lookupKey}
                 onChange={(e) => setLookupKey(e.target.value)}
-                required
               />
             </div>
             <button type="submit" className="btn btn-primary" disabled={busy}>
@@ -271,14 +308,31 @@ export function MyPassView({
                       {p.venue_name} · {p.slot ? `${p.slot} IST` : `Waitlist (${p.earliest_arrival}+)`} · {p.seat_type}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => doLookup(p.venue_id, p.ref, p.manage_key, p.visitor_token)}
-                    disabled={busy}
-                  >
-                    Manage
-                  </button>
+                  <div className="inline-row" style={{ gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => doLookup(p.venue_id, p.ref, p.manage_key, p.visitor_token, p.date_ist)}
+                      disabled={busy}
+                    >
+                      Manage
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      aria-label={`Remove saved pass ${p.ref} from this device`}
+                      title="Remove from device list"
+                      onClick={() => {
+                        removeSavedPassLocal(p.ref)
+                        setSavedPasses(loadSavedPasses())
+                        if (activePass?.booking.ref === p.ref) setActivePass(null)
+                        announce(`Removed ${p.ref} from device list.`)
+                      }}
+                      disabled={busy}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

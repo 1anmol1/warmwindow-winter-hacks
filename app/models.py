@@ -34,6 +34,7 @@ class LookupReservationRequest(BaseModel):
     ref: str = Field(min_length=4, max_length=24)
     manage_key: Optional[str] = Field(default=None, max_length=64)
     visitor_token: Optional[str] = Field(default=None, max_length=512)
+    date_ist: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class CancelReservationRequest(BaseModel):
@@ -41,6 +42,7 @@ class CancelReservationRequest(BaseModel):
     ref: str = Field(min_length=4, max_length=24)
     manage_key: Optional[str] = Field(default=None, max_length=64)
     visitor_token: Optional[str] = Field(default=None, max_length=512)
+    date_ist: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class RescheduleReservationRequest(BaseModel):
@@ -49,6 +51,7 @@ class RescheduleReservationRequest(BaseModel):
     new_earliest_arrival: str = Field(pattern=r"^\d{2}:\d{2}$")
     manage_key: Optional[str] = Field(default=None, max_length=64)
     visitor_token: Optional[str] = Field(default=None, max_length=512)
+    date_ist: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class CheckInRequest(BaseModel):
@@ -56,6 +59,7 @@ class CheckInRequest(BaseModel):
     ref: str = Field(min_length=4, max_length=24)
     manage_key: Optional[str] = Field(default=None, max_length=64)
     visitor_token: Optional[str] = Field(default=None, max_length=512)
+    date_ist: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class CoordinatorLoginRequest(BaseModel):

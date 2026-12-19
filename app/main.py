@@ -421,11 +421,15 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
             get_venue_meta(venue_id)
         except ValueError:
             raise HTTPException(status_code=404, detail="Venue not found.")
-        _, state = store.get_state(session_id, venue_id)
         ref_norm = req.ref.strip().upper()
-        booking = next((b for b in state["bookings"] if b["ref"] == ref_norm), None)
-        if not booking:
-            raise HTTPException(status_code=404, detail="Reservation reference not found in this workspace.")
+        found_date, state, booking = store.find_booking_state(
+            session_id, venue_id, ref_norm, preferred_date=req.date_ist
+        )
+        if not booking or not state or not found_date:
+            raise HTTPException(
+                status_code=404,
+                detail="Reservation not found in this workspace (it may have been cleared by a demo reset or expired).",
+            )
         verify_visitor_ownership(booking, session_id, venue_id, req.manage_key, req.visitor_token)
         wait_position = None
         if booking["status"] == "waiting":
@@ -433,6 +437,7 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
             wait_position = next((i + 1 for i, b in enumerate(waiters) if b["ref"] == ref_norm), None)
         return {
             "booking": public_booking(booking),
+            "date_ist": found_date,
             "wait_position_in_category": wait_position,
             "venue": get_venue_meta(venue_id),
             "arrival_instructions": state.get("arrival_instructions"),
@@ -448,10 +453,11 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
     ) -> Dict[str, Any]:
         try:
             get_venue_meta(req.venue_id)
-            _, current_state = store.get_state(session_id, req.venue_id)
             ref_norm = req.ref.strip().upper()
-            existing = next((b for b in current_state["bookings"] if b["ref"] == ref_norm), None)
-            if not existing:
+            found_date, current_state, existing = store.find_booking_state(
+                session_id, req.venue_id, ref_norm, preferred_date=req.date_ist
+            )
+            if not existing or not current_state or not found_date:
                 raise HTTPException(status_code=404, detail="Reservation reference not found.")
             verify_visitor_ownership(existing, session_id, req.venue_id, req.manage_key, req.visitor_token)
 
@@ -460,9 +466,11 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
                 req.venue_id,
                 lambda s: transition_status(s, ref_norm, "cancelled", actor="visitor", idempotent_cancel=True),
                 audit_label=f"cancel:{ref_norm}",
+                date_ist=found_date,
             )
             return {
                 "booking": public_booking(booking),
+                "date_ist": found_date,
                 "promoted": [public_booking(p) for p in promoted],
                 "write_meta": {"version": meta_info.version, "conflicts": meta_info.conflicts},
                 "state": serialize_state_view(state),
@@ -478,10 +486,11 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
     ) -> Dict[str, Any]:
         try:
             get_venue_meta(req.venue_id)
-            _, current_state = store.get_state(session_id, req.venue_id)
             ref_norm = req.ref.strip().upper()
-            existing = next((b for b in current_state["bookings"] if b["ref"] == ref_norm), None)
-            if not existing:
+            found_date, current_state, existing = store.find_booking_state(
+                session_id, req.venue_id, ref_norm, preferred_date=req.date_ist
+            )
+            if not existing or not current_state or not found_date:
                 raise HTTPException(status_code=404, detail="Reservation reference not found.")
             verify_visitor_ownership(existing, session_id, req.venue_id, req.manage_key, req.visitor_token)
 
@@ -490,9 +499,11 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
                 req.venue_id,
                 lambda s: reschedule(s, ref_norm, req.new_earliest_arrival, actor="visitor"),
                 audit_label=f"reschedule:{ref_norm}:{req.new_earliest_arrival}",
+                date_ist=found_date,
             )
             return {
                 "booking": public_booking(booking),
+                "date_ist": found_date,
                 "promoted": [public_booking(p) for p in promoted],
                 "state": serialize_state_view(state),
             }
@@ -507,10 +518,11 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
     ) -> Dict[str, Any]:
         try:
             get_venue_meta(req.venue_id)
-            _, current_state = store.get_state(session_id, req.venue_id)
             ref_norm = req.ref.strip().upper()
-            existing = next((b for b in current_state["bookings"] if b["ref"] == ref_norm), None)
-            if not existing:
+            found_date, current_state, existing = store.find_booking_state(
+                session_id, req.venue_id, ref_norm, preferred_date=req.date_ist
+            )
+            if not existing or not current_state or not found_date:
                 raise HTTPException(status_code=404, detail="Reservation reference not found.")
             verify_visitor_ownership(existing, session_id, req.venue_id, req.manage_key, req.visitor_token)
 
@@ -519,8 +531,13 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
                 req.venue_id,
                 lambda s: transition_status(s, ref_norm, "checked_in", actor="visitor"),
                 audit_label=f"check_in:{ref_norm}",
+                date_ist=found_date,
             )
-            return {"booking": public_booking(booking), "state": serialize_state_view(state)}
+            return {
+                "booking": public_booking(booking),
+                "date_ist": found_date,
+                "state": serialize_state_view(state),
+            }
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 

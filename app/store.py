@@ -168,6 +168,37 @@ class Store:
             return 0, seed_state(venue_id=venue_id, scenario="last_accessible")
         return int(item["version"]["N"]), json.loads(item["payload"]["S"])
 
+    def find_booking_state(
+        self,
+        session_id: str,
+        venue_id: str,
+        ref: str,
+        preferred_date: Optional[str] = None,
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """Locate a booking by reference across preferred_date, today IST, and yesterday IST.
+
+        Prevents passes booked before midnight from returning 404 right after date rollover.
+        """
+        from datetime import datetime, timedelta
+        from .engine import IST
+
+        today = today_ist()
+        yesterday = (datetime.now(IST) - timedelta(days=1)).strftime("%Y-%m-%d")
+        candidates: List[str] = []
+        for d in (preferred_date, today, yesterday):
+            if d and d not in candidates:
+                candidates.append(d)
+
+        ref_norm = ref.strip().upper()
+        for date_str in candidates:
+            version, state = self.get_state(session_id, venue_id, date_ist=date_str)
+            if version == 0:
+                continue
+            booking = next((b for b in state.get("bookings", []) if b["ref"] == ref_norm), None)
+            if booking:
+                return date_str, state, booking
+        return None, None, None
+
     def _write_audit_item(self, pk: str, session_id: str, version: int, event_summary: str) -> None:
         sk = f"EVENT#{now_utc_iso()}#{version:06d}"
         item: Dict[str, Any] = {
