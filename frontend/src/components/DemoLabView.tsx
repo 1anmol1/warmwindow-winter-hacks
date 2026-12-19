@@ -456,7 +456,9 @@ export function DemoLabView({
                   </tr>
                 </thead>
                 <tbody>
-                  {labResult.outcomes.map((o) => (
+                  {[...labResult.outcomes]
+                    .sort((a, b) => a.worker - b.worker)
+                    .map((o) => (
                     <tr key={o.ref}>
                       <td>Visitor #{o.worker}</td>
                       <td className="mono">{o.ref}</td>

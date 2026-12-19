@@ -801,7 +801,7 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
                     "final_db_version": version,
                     "total_elapsed_ms": total_ms,
                 },
-                "outcomes": sorted(outcomes, key=lambda o: o["db_version"]),
+                "outcomes": sorted(outcomes, key=lambda o: o["worker"]),
                 "state": serialize_state_view(final_state),
             }
         except ValueError as exc:
