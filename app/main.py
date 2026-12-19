@@ -69,7 +69,8 @@ logger = logging.getLogger("warmwindow")
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
 
 
-# Simple thread-safe sliding-window rate limiter (per client IP + bucket)
+# Simple per-process sliding-window rate limiter (works on single-instance Render).
+# On multi-instance AWS Lambda, API Gateway HTTP API throttling provides the distributed cap.
 class RateLimiter:
     def __init__(self) -> None:
         self._hits: Dict[str, Deque[float]] = defaultdict(deque)
@@ -102,19 +103,23 @@ def get_store() -> Store:
         if _store is not None:
             return _store
         mode = settings.resolved_database_mode()
+        settings.validate_for_startup(mode)
         if mode == "dynamodb":
             s = Store(
                 endpoint_url=settings.dynamodb_endpoint_url or None,
                 table_name=settings.dynamodb_table_name,
                 region_name=settings.aws_region,
                 mode="dynamodb",
+                sandbox_ttl_hours=settings.sandbox_ttl_hours,
             )
+            s.ensure_table()
         elif mode == "dynamodb_local":
             s = Store(
                 endpoint_url=settings.dynamodb_endpoint_url,
                 table_name=settings.dynamodb_table_name,
                 region_name=settings.aws_region,
                 mode="dynamodb_local",
+                sandbox_ttl_hours=settings.sandbox_ttl_hours,
             )
             s.ensure_table()
         else:
@@ -125,6 +130,7 @@ def get_store() -> Store:
                 table_name=settings.dynamodb_table_name,
                 region_name=settings.aws_region,
                 mode="local_adapter",
+                sandbox_ttl_hours=settings.sandbox_ttl_hours,
             )
             s.ensure_table()
         logger.info("WarmWindow storage initialized: mode=%s table=%s", s.mode, s.table_name)
@@ -156,9 +162,24 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
         if content_len:
             try:
                 if int(content_len) > settings.max_body_bytes:
-                    return JSONResponse({"error": "Request body too large."}, status_code=413)
+                    return JSONResponse({"error": "Request body too large (max 16 KB)."}, status_code=413)
             except ValueError:
                 return JSONResponse({"error": "Invalid Content-Length."}, status_code=400)
+        elif request.method in ("POST", "PUT", "PATCH"):
+            # Enforce the 16 KB limit on chunked requests without a Content-Length header.
+            total = 0
+            chunks: List[bytes] = []
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > settings.max_body_bytes:
+                    return JSONResponse({"error": "Request body too large (max 16 KB)."}, status_code=413)
+                chunks.append(chunk)
+            body_bytes = b"".join(chunks)
+
+            async def _receive() -> Dict[str, Any]:
+                return {"type": "http.request", "body": body_bytes, "more_body": False}
+
+            request._receive = _receive  # type: ignore[attr-defined]
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -267,7 +288,7 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
             "demo_mode": settings.demo_mode,
             "coordinator_passcode_configured": bool(settings.coordinator_access_code),
             "venues": VENUE_CATALOG,
-            "notice": "Prototype using fictional demonstration venues and anonymous references. Not a live government or emergency service.",
+            "notice": "Fictional demonstration venues only. Not a government or emergency service.",
         }
 
     @app.post("/api/session/init")

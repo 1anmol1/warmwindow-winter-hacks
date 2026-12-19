@@ -30,6 +30,7 @@ export function App() {
   const [venueState, setVenueState] = useState<VenueStateView | null>(null)
   const [weather, setWeather] = useState<WeatherContext | null>(null)
   const [loading, setLoading] = useState(true)
+  const [slowStart, setSlowStart] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
 
@@ -58,7 +59,11 @@ export function App() {
     }
   }, [])
 
-  useEffect(() => {
+  const bootstrap = useCallback(() => {
+    setLoading(true)
+    setError(null)
+    setSlowStart(false)
+    const slowTimer = window.setTimeout(() => setSlowStart(true), 4000)
     api
       .getMeta()
       .then((m) => {
@@ -71,7 +76,14 @@ export function App() {
         setError(err instanceof Error ? err.message : 'Could not load WarmWindow metadata.')
         setLoading(false)
       })
+      .finally(() => {
+        window.clearTimeout(slowTimer)
+      })
   }, [loadVenue])
+
+  useEffect(() => {
+    bootstrap()
+  }, [bootstrap])
 
   // Gentle periodic refresh every 30s so capacity feels alive
   useEffect(() => {
@@ -166,14 +178,15 @@ export function App() {
 
           <div className="header-controls">
             <select
-              aria-label="Language"
+              aria-label="Language (visitor booking flow is translated; coordinator and demo tabs are English)"
+              title="Visitor booking flow is translated; coordinator and demo tabs are English"
               className="lang-select"
               value={lang}
               onChange={(e) => setLang(e.target.value as Language)}
             >
               <option value="en">English</option>
-              <option value="hi">हिन्दी</option>
-              <option value="mr">मराठी</option>
+              <option value="hi">हिन्दी (Booking)</option>
+              <option value="mr">मराठी (Booking)</option>
             </select>
             <button
               type="button"
@@ -190,17 +203,44 @@ export function App() {
       </header>
 
       <main id="main-content" className="container">
+        {meta?.storage.ephemeral_warning && (
+          <div className="alert alert-warn mt-2" role="alert">
+            <strong>Staging SQLite mode:</strong> This deployment is temporarily running on the local SQLite adapter
+            (not AWS DynamoDB). Data resets when the container restarts.
+          </div>
+        )}
+
         {error && (
           <div className="alert alert-err mt-2" role="alert">
-            <strong>Connection issue:</strong> {error}
+            <div className="space-between" style={{ width: '100%' }}>
+              <span>
+                <strong>Connection issue:</strong> {error}. If the free server was sleeping, give it a moment and retry.
+              </span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={bootstrap}>
+                Retry
+              </button>
+            </div>
           </div>
         )}
 
         {loading && !venueState ? (
           <div className="panel mt-3" style={{ textAlign: 'center', padding: '3rem 1rem' }}>
             <BrandMark size={48} />
-            <h2 className="mt-2">Preparing your warm window…</h2>
-            <p className="muted mt-1">Connecting to the Boto3 persistence layer.</p>
+            <h2 className="mt-2">
+              {slowStart
+                ? 'Waking up the server, this can take up to a minute on the free plan…'
+                : 'Preparing your warm window…'}
+            </h2>
+            <p className="muted mt-1">
+              {slowStart
+                ? 'Thanks for waiting — once awake, reservations respond in under a second.'
+                : 'Connecting to the storage layer.'}
+            </p>
+            {slowStart && (
+              <button type="button" className="btn btn-secondary btn-sm mt-2" onClick={bootstrap}>
+                Retry connection
+              </button>
+            )}
           </div>
         ) : (
           <>

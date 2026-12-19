@@ -1,0 +1,23 @@
+# Exclude dev, test, local caches and node_modules from SAM Lambda bundle
+# Keep frontend/dist/ so Lambda serves the built React app
+.git/
+.github/
+.venv/
+venv/
+.pytest_cache/
+.dynamodb-local/
+.aws-sam/
+_local/
+docs/
+tests/
+frontend/node_modules/
+frontend/src/
+frontend/package.json
+frontend/package-lock.json
+frontend/tsconfig.json
+frontend/vite.config.ts
+*.sqlite
+*.sqlite3
+*.log
+*.md
+.env*

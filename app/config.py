@@ -34,22 +34,25 @@ class Settings:
 
     # Storage mode: auto | dynamodb | dynamodb_local | local_adapter
     database_mode: str = field(default_factory=lambda: os.getenv("DATABASE_MODE", "auto").strip().lower())
+    allow_sqlite_fallback: bool = field(
+        default_factory=lambda: _parse_bool(os.getenv("ALLOW_SQLITE_FALLBACK"), False)
+    )
     local_db_path: str = field(default_factory=lambda: os.getenv("LOCAL_DB_PATH", str(ROOT_DIR / "warmwindow.sqlite")))
 
     aws_region: str = field(default_factory=lambda: os.getenv("AWS_REGION", os.getenv("AWS_DEFAULT_REGION", "ap-south-1")))
     dynamodb_table_name: str = field(
-        default_factory=lambda: os.getenv("DYNAMODB_TABLE_NAME", os.getenv("TABLE_NAME", "warmwindow-winter-hacks"))
+        default_factory=lambda: os.getenv("DYNAMODB_TABLE_NAME", os.getenv("TABLE_NAME", "warmwindow"))
     )
     dynamodb_endpoint_url: str = field(default_factory=lambda: os.getenv("DYNAMODB_ENDPOINT_URL", "").strip())
+    sandbox_ttl_hours: int = field(default_factory=lambda: int(os.getenv("SANDBOX_TTL_HOURS", "48")))
 
-    # Secrets — never hardcoded production values. Generates an ephemeral secret if omitted in dev.
+    # Fail closed in production when SESSION_SECRET is unset (checked by validate_production_config()).
+    raw_session_secret: str = field(default_factory=lambda: os.getenv("SESSION_SECRET", "").strip())
     session_secret: str = field(
         default_factory=lambda: os.getenv("SESSION_SECRET", "").strip() or secrets.token_urlsafe(32)
     )
     session_secret_is_ephemeral: bool = field(default_factory=lambda: not bool(os.getenv("SESSION_SECRET", "").strip()))
 
-    # Optional passcode for global / non-demo coordinator routes.
-    # Isolated judge demo sessions can unlock coordinator mode strictly inside their own sandbox session.
     coordinator_access_code: str = field(default_factory=lambda: os.getenv("COORDINATOR_ACCESS_CODE", "").strip())
 
     cors_origins: List[str] = field(default_factory=lambda: _parse_origins(os.getenv("CORS_ORIGINS")))
@@ -59,22 +62,40 @@ class Settings:
     max_body_bytes: int = 16_384
     max_concurrent_lab_requests: int = 10
 
-    def resolved_database_mode(self) -> str:
-        """Determine the active storage mode honestly without mislabelling local adapters."""
-        if self.database_mode in ("dynamodb", "dynamodb_local", "local_adapter"):
-            return self.database_mode
-        if self.dynamodb_endpoint_url:
-            return "dynamodb_local"
-        has_aws_table = bool(os.getenv("DYNAMODB_TABLE_NAME") or os.getenv("TABLE_NAME"))
-        has_aws_creds = bool(
+    def has_aws_credentials_or_role(self) -> bool:
+        return bool(
             (os.getenv("AWS_ACCESS_KEY_ID") and os.getenv("AWS_SECRET_ACCESS_KEY"))
             or os.getenv("AWS_LAMBDA_FUNCTION_NAME")
             or os.getenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
             or os.getenv("AWS_WEB_IDENTITY_TOKEN_FILE")
+            or os.getenv("AWS_PROFILE")
         )
-        if has_aws_table and has_aws_creds:
+
+    def resolved_database_mode(self) -> str:
+        """Select storage mode honestly. Prefers DynamoDB whenever AWS credentials or a role exist."""
+        if self.database_mode in ("dynamodb", "dynamodb_local", "local_adapter"):
+            return self.database_mode
+        if self.dynamodb_endpoint_url:
+            return "dynamodb_local"
+        if self.has_aws_credentials_or_role():
             return "dynamodb"
         return "local_adapter"
+
+    def validate_for_startup(self, resolved_mode: str) -> None:
+        """Fail closed in production rather than silently running insecurely or on ephemeral SQLite."""
+        if self.app_env != "production":
+            return
+        if not self.raw_session_secret:
+            raise RuntimeError(
+                "SESSION_SECRET must be set when APP_ENV=production. "
+                "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+            )
+        if resolved_mode == "local_adapter" and not self.allow_sqlite_fallback:
+            raise RuntimeError(
+                "Refusing to start in APP_ENV=production on the local SQLite adapter. "
+                "Set DATABASE_MODE=dynamodb with valid AWS credentials and DYNAMODB_TABLE_NAME, "
+                "or set ALLOW_SQLITE_FALLBACK=true explicitly for a temporary staging deploy only."
+            )
 
 
 settings = Settings()

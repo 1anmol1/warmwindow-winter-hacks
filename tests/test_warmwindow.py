@@ -401,3 +401,107 @@ def test_api_full_lifecycle_security_and_session_isolation(test_env):
     assert ljson["invariant_passed"] is True
     assert ljson["summary"]["confirmed_in_target_slot"] == 1
     assert ljson["summary"]["unique_references"] == 6
+
+
+def test_production_fail_closed_and_mode_selection():
+    from app.config import Settings
+
+    # Missing SESSION_SECRET in production must fail closed
+    s_no_secret = Settings(app_env="production", raw_session_secret="", database_mode="dynamodb")
+    with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+        s_no_secret.validate_for_startup("dynamodb")
+
+    # local_adapter in production must fail closed without explicit override
+    s_sqlite = Settings(
+        app_env="production",
+        raw_session_secret="test-secret-value-1234567890",
+        database_mode="local_adapter",
+        allow_sqlite_fallback=False,
+    )
+    with pytest.raises(RuntimeError, match="SQLite"):
+        s_sqlite.validate_for_startup("local_adapter")
+
+    # Explicit staging override allows startup
+    s_override = Settings(
+        app_env="production",
+        raw_session_secret="test-secret-value-1234567890",
+        database_mode="local_adapter",
+        allow_sqlite_fallback=True,
+    )
+    s_override.validate_for_startup("local_adapter")
+
+    # Auto mode selects dynamodb when Lambda role env is present
+    with unittest.mock.patch.dict(os.environ, {"AWS_LAMBDA_FUNCTION_NAME": "warmwindow-fn"}, clear=False):
+        s_lambda = Settings(database_mode="auto", dynamodb_endpoint_url="")
+        assert s_lambda.resolved_database_mode() == "dynamodb"
+
+
+def test_non_loopback_rejects_local_dummy_credentials():
+    with pytest.raises(ValueError, match="non-loopback"):
+        Store(endpoint_url="https://dynamodb.ap-south-1.amazonaws.com", mode="dynamodb_local")
+
+
+def test_sandbox_ttl_attribute_only_on_sandbox_sessions():
+    store = Store(endpoint_url="http://127.0.0.1:19999", mode="local_adapter", sandbox_ttl_hours=24)
+    assert "ttl" in store._sandbox_ttl_attr("s-abc12345")
+    assert store._sandbox_ttl_attr("live") == {}
+
+
+def test_eventbridge_sweep_expires_overdue_and_skips_sandbox(test_env):
+    from datetime import datetime
+    from app.engine import IST
+    from app.sweep import run_sweep
+
+    store, _, _ = test_env
+    # Sandbox sessions must never be swept
+    with pytest.raises(ValueError, match="sandbox"):
+        run_sweep(store, session_id="s-judge00001")
+
+    # Prepare a live partition with 1 confirmed and 1 waitlisted at last slot
+    store.mutate("live", "pune-pension", lambda s: prepare_single_seat_scenario(s, "10:15", "accessible"))
+    (b1, _, _), _, _ = store.mutate(
+        "live", "pune-pension", lambda s: reserve(s, "10:15", "accessible", preferred_slot="10:15")
+    )
+    # Move all bookings into the last slot to guarantee waitlisting on second
+    last_slot = "11:15"
+    (b_last, _, _), _, _ = store.mutate(
+        "live", "pune-pension", lambda s: reserve(s, last_slot, "accessible", preferred_slot=last_slot)
+    )
+    (w_last, _, _), _, _ = store.mutate(
+        "live", "pune-pension", lambda s: reserve(s, last_slot, "accessible", preferred_slot=last_slot)
+    )
+    assert w_last["status"] == "waiting"
+
+    # Run sweep at 12:00 IST (past 11:15 + 15m slot + 15m grace = 11:45 IST)
+    _, cur_state = store.get_state("live", "pune-pension")
+    y, m, d = (int(x) for x in cur_state["date_ist"].split("-"))
+    res = run_sweep(
+        store,
+        session_id="live",
+        venue_ids=["pune-pension"],
+        now_ist=datetime(y, m, d, 12, 0, tzinfo=IST),
+    )
+    assert res["results"][0]["expired"] >= 1
+    _, after = store.get_state("live", "pune-pension")
+    by_ref = {b["ref"]: b for b in after["bookings"]}
+    assert by_ref[b_last["ref"]]["status"] == "expired"
+    assert by_ref[w_last["ref"]]["status"] == "confirmed"
+
+
+def test_chunked_payload_over_16kb_rejected(test_env):
+    _, client, _ = test_env
+
+    def big_gen():
+        for _ in range(20):
+            yield b"a" * 1024  # 20 KB total with no Content-Length
+
+    r = client.post("/api/reservations", content=big_gen(), headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_dynamodb_mode_does_not_autocreate_missing_table():
+    store = Store(table_name="missing-prod-table", region_name="ap-south-1", mode="dynamodb")
+    err = ClientError({"Error": {"Code": "ResourceNotFoundException", "Message": "Table not found"}}, "DescribeTable")
+    with unittest.mock.patch.object(store.client, "describe_table", side_effect=err):
+        with pytest.raises(RuntimeError, match="does not create tables at runtime"):
+            store.ensure_table()

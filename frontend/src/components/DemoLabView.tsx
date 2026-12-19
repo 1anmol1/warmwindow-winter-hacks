@@ -40,6 +40,9 @@ export function DemoLabView({
   const [raceSlot, setRaceSlot] = useState('10:15')
   const [labResult, setLabResult] = useState<ConcurrencyLabResult | null>(null)
   const [labRunning, setLabRunning] = useState(false)
+  const [showTech, setShowTech] = useState(false)
+  const [lastOutcome, setLastOutcome] = useState<string | null>(null)
+  const [showHint, setShowHint] = useState(() => localStorage.getItem('ww_demo_hint_dismissed') !== '1')
 
   async function resetScenario() {
     setBusy(true)
@@ -90,7 +93,12 @@ export function DemoLabView({
         created_at: res.booking.created_at,
       })
       setStep(1)
-      announce(`Step 1 done: ${res.booking.ref} reserved (${res.booking.status}).`)
+      const note =
+        res.booking.status === 'confirmed'
+          ? `What just happened: ${res.booking.ref} took the last accessible seat at 10:15 IST. Zero accessible seats remain in that window.`
+          : `What just happened: ${res.booking.ref} was placed on the waitlist because 10:15 IST was already full.`
+      setLastOutcome(note)
+      announce(note)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Step 1 failed.')
     } finally {
@@ -114,7 +122,12 @@ export function DemoLabView({
       onStateChange(res.state)
       setSecondRef(res.booking.ref)
       setStep(2)
-      announce(`Step 2 done: ${res.booking.ref} status is ${res.booking.status}.`)
+      const note =
+        res.booking.status === 'waiting'
+          ? `What just happened: 10:15 IST stayed protected — ${res.booking.ref} joined the waiting list instead of double-booking the seat.`
+          : `What just happened: ${res.booking.ref} was moved safely to ${res.booking.slot} IST instead of double-booking 10:15.`
+      setLastOutcome(note)
+      announce(note)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Step 2 failed.')
     } finally {
@@ -140,6 +153,7 @@ export function DemoLabView({
           : 'First reservation released.'
       setPromotedNote(msg)
       setStep(3)
+      setLastOutcome(`What just happened: Releasing ${firstRef.ref} immediately opened the seat, and ${msg}`)
       announce(msg)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Step 3 failed.')
@@ -180,17 +194,44 @@ export function DemoLabView({
         <div className="panel-header">
           <div>
             <p className="eyebrow">
-              <Sparkles size={14} /> Isolated Judge Sandbox
+              <Sparkles size={14} /> Try Demo (Your Own Sandbox)
             </p>
-            <h2>Try the real last-seat &amp; promotion workflow in 30 seconds</h2>
+            <h2>See how one warm seat stays fair — in 30 seconds</h2>
             <p className="muted">
-              Your session is isolated in its own partition key, so concurrent judges never overwrite each other. Every action below writes through the real Boto3 SDK conditional-write path ({storageLabel}).
+              Every click runs against real backend storage ({storageLabel}) in your own private demo space, so other visitors never affect your run.
             </p>
           </div>
           <button type="button" className="btn btn-secondary" disabled={busy || labRunning} onClick={resetScenario}>
-            <RotateCcw size={15} /> Reset my demo session
+            <RotateCcw size={15} /> Reset demo
           </button>
         </div>
+
+        {showHint && (
+          <div className="alert alert-info mb-2" role="note">
+            <div className="space-between" style={{ width: '100%' }}>
+              <span>
+                <strong>Quick tip:</strong> Click Steps 1, 2, and 3 in order to watch the last accessible seat get booked, waitlisted, and automatically handed to the next person when released.
+              </span>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setShowHint(false)
+                  localStorage.setItem('ww_demo_hint_dismissed', '1')
+                }}
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        )}
+
+        {lastOutcome && (
+          <div className="alert alert-ok mb-2" role="status">
+            <CheckCircle2 size={17} />
+            <span>{lastOutcome}</span>
+          </div>
+        )}
 
         {error && (
           <div className="alert alert-err mb-2" role="alert">
@@ -289,14 +330,29 @@ export function DemoLabView({
         <div className="panel-header" style={{ marginBottom: 0 }}>
           <div>
             <p className="eyebrow">
-              <FlaskConical size={14} /> Real Backend Contention Test
+              <FlaskConical size={14} /> Why you can trust the seat count
             </p>
-            <h2>Last-Seat Concurrency Race Lab</h2>
+            <h2>What if {raceCount} people ask for the last seat at the exact same moment?</h2>
             <p className="muted">
-              Spawns real parallel Python threads synchronized on a <code>threading.Barrier</code> so every request hits Boto3 conditional <code>PutItem</code> at the exact same instant. Outcomes are never hardcoded.
+              This test sends {raceCount} real simultaneous requests for one remaining seat. Only one person should win the seat; everyone else should be placed safely in line or moved to a later window.
             </p>
           </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-expanded={showTech}
+            onClick={() => setShowTech((v) => !v)}
+          >
+            {showTech ? 'Hide technical details' : 'Show technical details'}
+          </button>
         </div>
+
+        {showTech && (
+          <div className="panel-muted small">
+            Runs {raceCount} real Python threads synchronized on a <code>threading.Barrier</code> against Boto3 conditional{' '}
+            <code>PutItem</code> (<code>#v = :v</code>). Conflicting writes raise <code>ConditionalCheckFailedException</code> and retry with bounded exponential backoff and full jitter. Results are never hardcoded.
+          </div>
+        )}
 
         <div className="inline-row">
           <div className="field" style={{ width: 150 }}>
@@ -359,16 +415,20 @@ export function DemoLabView({
               <div>
                 <strong>
                   {labResult.invariant_passed
-                    ? `INVARIANT PASSED: Exactly 1 of ${labResult.request_count} requests won the ${labResult.slot_time} IST ${labResult.seat_type} seat.`
-                    : 'INVARIANT VIOLATION — check backend logs.'}
+                    ? `Seat count held: exactly 1 of ${labResult.request_count} visitors got the ${labResult.slot_time} IST ${labResult.seat_type} seat.`
+                    : 'Unexpected result — inspect details below.'}
                 </strong>
                 <div className="small">
-                  Confirmed in target slot: <strong>{labResult.summary.confirmed_in_target_slot}</strong> ·
-                  Later slot overflow: <strong>{labResult.summary.confirmed_in_later_slot}</strong> ·
-                  Waitlisted: <strong>{labResult.summary.waitlisted}</strong> ·
-                  ConditionalCheckFailed retries handled:{' '}
-                  <strong>{labResult.summary.total_conditional_conflicts}</strong> ·
-                  Total time: <strong>{labResult.summary.total_elapsed_ms} ms</strong>
+                  Won {labResult.slot_time} IST: <strong>{labResult.summary.confirmed_in_target_slot}</strong> ·
+                  Moved to later window: <strong>{labResult.summary.confirmed_in_later_slot}</strong> ·
+                  Waitlisted: <strong>{labResult.summary.waitlisted}</strong>
+                  {showTech && (
+                    <>
+                      {' '}· Conditional conflicts retried:{' '}
+                      <strong>{labResult.summary.total_conditional_conflicts}</strong> · Total time:{' '}
+                      <strong>{labResult.summary.total_elapsed_ms} ms</strong>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -377,30 +437,32 @@ export function DemoLabView({
               <table>
                 <thead>
                   <tr>
-                    <th>Worker</th>
+                    <th>Request</th>
                     <th>Reference</th>
                     <th>Status</th>
                     <th>Assigned Window</th>
-                    <th>DB Version</th>
-                    <th>Conflicts / Retries</th>
-                    <th>Elapsed</th>
+                    {showTech && <th>DB Version</th>}
+                    {showTech && <th>Conflicts / Retries</th>}
+                    {showTech && <th>Elapsed</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {labResult.outcomes.map((o) => (
                     <tr key={o.ref}>
-                      <td>Thread #{o.worker}</td>
+                      <td>Visitor #{o.worker}</td>
                       <td className="mono">{o.ref}</td>
                       <td>
                         <StatusBadge status={o.status} />
                       </td>
                       <td>{o.slot ? `${o.slot} IST` : 'Waitlist'}</td>
-                      <td className="mono">v{o.db_version}</td>
-                      <td>
-                        {o.conflicts} conflict{o.conflicts === 1 ? '' : 's'} / {o.retries} retr
-                        {o.retries === 1 ? 'y' : 'ies'}
-                      </td>
-                      <td>{o.elapsed_ms} ms</td>
+                      {showTech && <td className="mono">v{o.db_version}</td>}
+                      {showTech && (
+                        <td>
+                          {o.conflicts} conflict{o.conflicts === 1 ? '' : 's'} / {o.retries} retr
+                          {o.retries === 1 ? 'y' : 'ies'}
+                        </td>
+                      )}
+                      {showTech && <td>{o.elapsed_ms} ms</td>}
                     </tr>
                   ))}
                 </tbody>

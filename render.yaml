@@ -19,19 +19,20 @@ services:
       - key: NODE_VERSION
         value: 20.18.0
       - key: DATABASE_MODE
-        value: auto
+        value: dynamodb
+      - key: AWS_REGION
+        value: ap-south-1
+      - key: DYNAMODB_TABLE_NAME
+        value: warmwindow
       - key: DEMO_MODE
         value: "true"
       - key: WEATHER_ENABLED
         value: "true"
       - key: SESSION_SECRET
         generateValue: true
-      - key: AWS_REGION
-        value: ap-south-1
-      # Configure these securely in Render Dashboard ONLY if connecting live AWS DynamoDB:
-      # - key: DYNAMODB_TABLE_NAME
-      #   sync: false
-      # - key: AWS_ACCESS_KEY_ID
-      #   sync: false
-      # - key: AWS_SECRET_ACCESS_KEY
-      #   sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: COORDINATOR_ACCESS_CODE
+        sync: false

@@ -49,7 +49,7 @@ export const COPY: Record<Language, Dict> = {
     heroHeadline1: 'Save your place.',
     heroHeadline2: 'Stay out of the cold.',
     heroBody:
-      'WarmWindow helps you find a calm indoor waiting seat before leaving home, so a cold morning visit starts with a little more comfort.',
+      'An elderly person or their caregiver reserves a warm indoor seat for a 15-minute window instead of standing outside in the cold.',
     ctaReserve: 'Reserve an indoor seat',
     ctaDemo: 'Try interactive demo',
     navReserve: 'Reserve',
@@ -92,7 +92,7 @@ export const COPY: Record<Language, Dict> = {
     heroHeadline1: 'अपनी जगह सुरक्षित करें।',
     heroHeadline2: 'ठंड में बाहर खड़े न रहें।',
     heroBody:
-      'वॉर्मविंडो घर से निकलने से पहले आपको केंद्र के अंदर एक सुरक्षित बैठने की जगह ढूँढने में मदद करता है, ताकि ठंडी सुबह की आपकी यात्रा आरामदायक हो।',
+      'बुज़ुर्ग व्यक्ति या उनके सहायक ठंड में बाहर खड़े रहने के बजाय 15 मिनट के अंदरूनी बैठने के समय को पहले से सुरक्षित कर सकते हैं।',
     ctaReserve: 'अंदर की सीट बुक करें',
     ctaDemo: 'इंटरएक्टिव डेमो देखें',
     navReserve: 'सीट बुक करें',
@@ -135,7 +135,7 @@ export const COPY: Record<Language, Dict> = {
     heroHeadline1: 'तुमची जागा राखून ठेवा.',
     heroHeadline2: 'थंडीत बाहेर उभे राहू नका.',
     heroBody:
-      'वॉर्मविंडो घरातून निघण्यापूर्वी केंद्राच्या आत बसण्यासाठी उबदार जागा शोधण्यास मदत करते, जेणेकरून थंड सकाळी तुमची भेट अधिक सोयीची होईल.',
+      'ज्येष्ठ नागरिक किंवा त्यांचे मदतनीस थंडीत बाहेर उभे राहण्याऐवजी 15 मिनिटांच्या आतील बसण्याच्या वेळेचे आधीच आरक्षण करू शकतात.',
     ctaReserve: 'आतली जागा आरक्षित करा',
     ctaDemo: 'डेमो वापरून पहा',
     navReserve: 'आरक्षण',

@@ -206,7 +206,7 @@ export function ReserveView({
             <a href="#booking-flow" className="btn btn-primary">
               {t.ctaReserve} <ArrowRight size={17} />
             </a>
-            <button type="button" className="btn btn-amber" onClick={() => onNavigate('demo')}>
+            <button type="button" className="btn btn-secondary" onClick={() => onNavigate('demo')}>
               {t.ctaDemo}
             </button>
           </div>

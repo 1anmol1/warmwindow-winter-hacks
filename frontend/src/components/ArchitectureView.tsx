@@ -34,17 +34,17 @@ export function ArchitectureView({ meta }: { meta: AppMeta | null }) {
         <div className="arch-flow" aria-label="WarmWindow architecture diagram">
           <div className="arch-node">
             <strong>React + TypeScript</strong>
-            <span>Accessible SPA (EN/HI/MR)</span>
+            <span>Booking UI (EN/HI/MR)</span>
           </div>
           <span className="arch-arrow">→</span>
           <div className="arch-node">
-            <strong>FastAPI Backend</strong>
-            <span>Auth, Rate Limit, Engine</span>
+            <strong>FastAPI / Lambda</strong>
+            <span>Auth, Engine, Weather</span>
           </div>
           <span className="arch-arrow">→</span>
           <div className="arch-node">
             <strong>Boto3 / Botocore</strong>
-            <span>SigV4 + Optimistic CAS</span>
+            <span>Conditional PutItem</span>
           </div>
           <span className="arch-arrow">→</span>
           <div className="arch-node">
@@ -53,8 +53,8 @@ export function ArchitectureView({ meta }: { meta: AppMeta | null }) {
           </div>
           <span className="arch-arrow">⇢</span>
           <div className="arch-node optional">
-            <strong>AWS SAM Template</strong>
-            <span>API GW + Lambda + CloudWatch</span>
+            <strong>EventBridge + SAM</strong>
+            <span>5-min Expiry Sweep &amp; Logs</span>
           </div>
         </div>
       </section>

@@ -1,18 +1,27 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: WarmWindow 2.0 — Winter-aware indoor waiting coordination prototype (not a live government service)
+Description: WarmWindow 2.0 — Winter-aware indoor waiting coordinator (AWS Winter Hacks 2026)
 
 Parameters:
-  EnvironmentName:
+  TableName:
     Type: String
-    Default: dev
-    AllowedValues: [dev, demo]
+    Default: warmwindow
+    Description: DynamoDB table name (composite pk + sk)
+  SessionSecret:
+    Type: String
+    NoEcho: true
+    Description: Random secret for HMAC-signed capability tokens
+  CoordinatorAccessCode:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Optional passcode for non-demo coordinator routes
 
 Resources:
   QueueTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub warmwindow-${EnvironmentName}-queue
+      TableName: !Ref TableName
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: pk
@@ -24,13 +33,12 @@ Resources:
           KeyType: HASH
         - AttributeName: sk
           KeyType: RANGE
-      PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: false
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
       Tags:
         - Key: Project
           Value: WarmWindow
-        - Key: Event
-          Value: AWS-Winter-Hacks-2026
 
   DemoApi:
     Type: AWS::Serverless::HttpApi
@@ -52,14 +60,19 @@ Resources:
           APP_ENV: production
           DATABASE_MODE: dynamodb
           DYNAMODB_TABLE_NAME: !Ref QueueTable
+          SESSION_SECRET: !Ref SessionSecret
+          COORDINATOR_ACCESS_CODE: !Ref CoordinatorAccessCode
           DEMO_MODE: 'true'
           WEATHER_ENABLED: 'true'
       Policies:
         - Statement:
-            - Effect: Allow
+            - Sid: WarmWindowTableOnly
+              Effect: Allow
               Action:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
                 - dynamodb:Query
                 - dynamodb:DescribeTable
               Resource: !GetAtt QueueTable.Arn
@@ -70,6 +83,12 @@ Resources:
             ApiId: !Ref DemoApi
             Path: /
             Method: GET
+        RootHead:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref DemoApi
+            Path: /
+            Method: HEAD
         Proxy:
           Type: HttpApi
           Properties:
@@ -77,16 +96,57 @@ Resources:
             Path: /{proxy+}
             Method: ANY
 
+  SweepFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: app.sweep.handler
+      CodeUri: .
+      Timeout: 20
+      MemorySize: 128
+      Environment:
+        Variables:
+          APP_ENV: production
+          DATABASE_MODE: dynamodb
+          DYNAMODB_TABLE_NAME: !Ref QueueTable
+          LIVE_PARTITION_SESSION_ID: live
+      Policies:
+        - Statement:
+            - Sid: WarmWindowSweepTableOnly
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+                - dynamodb:DescribeTable
+              Resource: !GetAtt QueueTable.Arn
+      Events:
+        EveryFiveMinutes:
+          Type: Schedule
+          Properties:
+            Schedule: rate(5 minutes)
+            Description: Expire overdue reservations and promote waiting visitors (non-sandbox partitions)
+            Enabled: true
+
   QueueLogs:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub /aws/lambda/${QueueFunction}
       RetentionInDays: 7
 
+  SweepLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${SweepFunction}
+      RetentionInDays: 7
+
 Outputs:
   DemoURL:
-    Description: Public API Gateway URL for the WarmWindow prototype
+    Description: Public API Gateway URL for WarmWindow 2.0
     Value: !Sub https://${DemoApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/
   DynamoDBTableName:
-    Description: DynamoDB table storing partitioned queue state and audit records
+    Description: DynamoDB table storing partitioned queue state and audit items
     Value: !Ref QueueTable
+  SweepSchedule:
+    Description: EventBridge schedule for automatic overdue-reservation expiry
+    Value: rate(5 minutes)
