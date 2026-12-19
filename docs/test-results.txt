@@ -1,0 +1,18 @@
+test_accessible_capacity_is_reserved (test_warmwindow.EngineTests.test_accessible_capacity_is_reserved) ... ok
+test_earliest_available_and_fifo_promotion (test_warmwindow.EngineTests.test_earliest_available_and_fifo_promotion) ... ok
+test_earliest_constraint (test_warmwindow.EngineTests.test_earliest_constraint) ... ok
+test_invalid_inputs (test_warmwindow.EngineTests.test_invalid_inputs) ... ok
+test_next_window (test_warmwindow.EngineTests.test_next_window) ... ok
+test_concurrent_last_accessible_seat (test_warmwindow.IntegrationTests.test_concurrent_last_accessible_seat) ... ok
+test_persistence_and_release (test_warmwindow.IntegrationTests.test_persistence_and_release) ... ok
+test_routes (test_warmwindow.IntegrationTests.test_routes) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 1.728s
+
+OK
+
+HTTP smoke test: PASS (HTML, reserve, waitlist, release, promotion, persisted read).
+JavaScript syntax check: PASS (node --check).
+Browser UI: not verified; navigation blocked by environment.
+Cloud deployment: not attempted.
