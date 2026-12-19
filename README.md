@@ -6,10 +6,11 @@
 
 An elderly person or their caregiver reserves a warm indoor seat for a 15-minute window instead of standing outside in the cold.
 
+- **Live App (AWS API Gateway + Lambda + DynamoDB, `ap-south-1`):** https://gk4w4njem4.execute-api.ap-south-1.amazonaws.com/
 - **GitHub:** https://github.com/1anmol1/warmwindow-winter-hacks
-- **Stack:** Python (FastAPI, Boto3), React + TypeScript + Vite, Amazon DynamoDB (verified locally on DynamoDB Local 3.3.2), AWS SAM (`template.yaml`)
+- **Stack:** Python (FastAPI, Mangum, Boto3), React + TypeScript + Vite, Amazon DynamoDB, AWS Lambda, API Gateway HTTP API, EventBridge, CloudWatch Logs, AWS SAM (`template.yaml`)
 
-*(Live Render URL and demo video link will be added once deployed and uploaded.)*
+*(Demo video link will be added once uploaded.)*
 
 ---
 
@@ -56,15 +57,13 @@ flowchart LR
   API -. logs .-> CW[CloudWatch Logs]
 ```
 
-**Latest verified concurrency run (official AWS DynamoDB Local 3.3.2, 10 barrier-synchronized threads):**
-- `1` winner got the last `10:15 IST` accessible seat
-- `4` overflowed safely to later windows
-- `5` joined the waitlist
-- `10` unique references created
-- `20` `ConditionalCheckFailedException` conflicts recovered
-- `11` append-only `EVENT#` audit items queried
-- `1` waiting visitor promoted on release; `ttl` verified on sandbox item
-- EventBridge sweep verified on `live` partition (`13` overdue bookings expired at 12:00 IST, `1` waitlisted visitor promoted)
+**Verified live concurrency runs (real Amazon DynamoDB `warmwindow-prod`, `ap-south-1`):**
+- **6-thread Race Lab:** `1` winner (`10:15 IST`), `3` moved to later windows, `2` waitlisted, `7` `ConditionalCheckFailedException` conflicts recovered, `6` unique refs, DB `v12`, `700.36 ms`.
+- **10-thread Race Lab:** `1` winner (`10:15 IST`), `0` later overflow, `9` waitlisted, `14` `ConditionalCheckFailedException` conflicts recovered, `10` unique refs, DB `v23`, `1059.99 ms`.
+
+**Verified local runs (official AWS DynamoDB Local 3.3.2):**
+- 10-thread race: `1` winner, `4` later-window moves, `5` waitlisted, `20` conflicts recovered, `11` `EVENT#` audit items queried, `1` auto-promotion on release, `ttl` verified on sandbox item.
+- EventBridge sweep on `live` partition (`12:00 IST`): `13` overdue bookings expired, `1` waitlisted visitor promoted.
 
 ---
 
@@ -119,7 +118,7 @@ Latest run: **23 passed, 0 failed** (1 Starlette `httpx` deprecation warning). S
 - No SMS or WhatsApp notifications are sent, and no real service-centre hardware is connected.
 - Each `(session, venue, date)` queue state is stored in one versioned DynamoDB item. That keeps single-centre allocation atomic, but high-traffic production centres would shard by 15-minute window and use `TransactWriteItems` to avoid write contention and DynamoDB's 400 KB item limit.
 - Rate limiting and Open-Meteo weather caching are in-memory per process; on multi-instance Lambda, API Gateway HTTP API throttling provides the primary distributed rate limit.
-- On Render's free plan, idle instances sleep and take roughly 30–50 seconds to wake up.
+- First request after idle time experiences an AWS Lambda cold start (~1–3 seconds).
 
 ---
 
