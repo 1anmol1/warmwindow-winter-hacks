@@ -37,6 +37,7 @@ export function App() {
   const t = COPY[lang]
 
   useEffect(() => {
+    document.documentElement.classList.toggle('senior-mode', seniorMode)
     document.body.classList.toggle('senior-mode', seniorMode)
     localStorage.setItem('ww_senior', seniorMode ? '1' : '0')
   }, [seniorMode])

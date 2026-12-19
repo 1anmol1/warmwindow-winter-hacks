@@ -53,12 +53,22 @@
   --btn-min-h: 44px;
 }
 
-/* Senior-friendly high-readability mode */
-body.senior-mode {
-  --base-size: 19px;
+/* Senior-friendly high-readability mode — applied to <html> so every rem unit scales up. */
+html.senior-mode {
+  --base-size: 20px;
   --btn-min-h: 54px;
   --border: #7f9a95;
   --ink-muted: #264248;
+  font-size: 20px;
+}
+
+body.senior-mode {
+  --base-size: 20px;
+  --btn-min-h: 54px;
+  --border: #7f9a95;
+  --ink-muted: #264248;
+  font-size: 1rem;
+  line-height: 1.65;
 }
 
 *,
