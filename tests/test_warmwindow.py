@@ -253,7 +253,9 @@ def test_concurrent_last_accessible_seat_10_threads(test_env):
         results = list(pool.map(worker, range(10)))
 
     target_confirmed = [b for b, _ in results if b["status"] == "confirmed" and b["slot"] == "10:15"]
+    waitlisted = [b for b, _ in results if b["status"] == "waiting"]
     assert len(target_confirmed) == 1
+    assert len(waitlisted) == 9
     assert len({b["ref"] for b, _ in results}) == 10
     total_conflicts = sum(m.conflicts for _, m in results)
     assert total_conflicts >= 1
@@ -400,6 +402,8 @@ def test_api_full_lifecycle_security_and_session_isolation(test_env):
     ljson = lab.json()
     assert ljson["invariant_passed"] is True
     assert ljson["summary"]["confirmed_in_target_slot"] == 1
+    assert ljson["summary"]["confirmed_in_later_slot"] == 0
+    assert ljson["summary"]["waitlisted"] == 5
     assert ljson["summary"]["unique_references"] == 6
 
 
@@ -457,19 +461,16 @@ def test_eventbridge_sweep_expires_overdue_and_skips_sandbox(test_env):
     with pytest.raises(ValueError, match="sandbox"):
         run_sweep(store, session_id="s-judge00001")
 
-    # Prepare a live partition with 1 confirmed and 1 waitlisted at last slot
-    store.mutate("live", "pune-pension", lambda s: prepare_single_seat_scenario(s, "10:15", "accessible"))
-    (b1, _, _), _, _ = store.mutate(
-        "live", "pune-pension", lambda s: reserve(s, "10:15", "accessible", preferred_slot="10:15")
-    )
-    # Move all bookings into the last slot to guarantee waitlisting on second
+    # Prepare a live partition with 1 confirmed and 1 waitlisted at last slot (11:15)
     last_slot = "11:15"
+    store.mutate("live", "pune-pension", lambda s: prepare_single_seat_scenario(s, last_slot, "accessible"))
     (b_last, _, _), _, _ = store.mutate(
         "live", "pune-pension", lambda s: reserve(s, last_slot, "accessible", preferred_slot=last_slot)
     )
     (w_last, _, _), _, _ = store.mutate(
         "live", "pune-pension", lambda s: reserve(s, last_slot, "accessible", preferred_slot=last_slot)
     )
+    assert b_last["status"] == "confirmed"
     assert w_last["status"] == "waiting"
 
     # Run sweep at 12:00 IST (past 11:15 + 15m slot + 15m grace = 11:45 IST)

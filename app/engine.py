@@ -776,12 +776,17 @@ def prepare_single_seat_scenario(
     slot_time: str = "10:15",
     seat_type: str = "accessible",
 ) -> None:
-    """Ensure exactly 1 compatible seat remains open in the requested window for the live race lab."""
+    """Ensure exactly 1 compatible seat remains open across [slot_time..end] for the live race lab.
+
+    Only the single seat in `slot_time` stays open, so concurrent requests for that
+    window genuinely produce 1 winner and N-1 waitlisted visitors (never spilling to later slots).
+    """
     slot = next((sl for sl in state["slots"] if sl["time"] == slot_time), None)
     if not slot:
         raise ValueError(f"Window {slot_time} not found.")
-    # Cancel stale active bookings in this target seat category for this slot only,
-    # plus stale waiting entries from prior Race Lab runs so waitlist counts stay exact.
+
+    # Cancel stale active bookings in this target seat category for this slot and
+    # stale waiting entries from prior Race Lab runs so waitlist counts stay exact.
     for b in state["bookings"]:
         is_target_occupied = (
             b["status"] in ACTIVE_OCCUPYING_STATUSES
@@ -798,16 +803,23 @@ def prepare_single_seat_scenario(
             b["released_from_slot"] = slot_time if is_target_occupied else None
             b["slot"] = None
             b["updated_at"] = now_utc_iso()
-    if seat_type == "accessible":
-        slot["accessible_total"] = max(1, slot["accessible_total"])
-        slot["unavailable_accessible"] = max(0, slot["accessible_total"] - 1)
-    elif seat_type == "standard":
-        slot["standard_total"] = max(1, slot["standard_total"])
-        slot["unavailable_standard"] = max(0, slot["standard_total"] - 1)
+
+    total_key = f"{seat_type}_total"
+    unavail_key = f"unavailable_{seat_type}"
+    slot[total_key] = max(1, slot[total_key])
+    slot[unavail_key] = max(0, slot[total_key] - 1)
+
+    # Close remaining capacity in later slots for this seat category (without displacing
+    # any already-confirmed bookings) so extra requests enter the waiting list.
+    for sl in state["slots"]:
+        if sl["time"] > slot_time:
+            used = slot_occupancy(state, sl["time"])[seat_type]
+            sl[unavail_key] = max(0, sl[total_key] - used)
+
     _log_event(
         state,
         "lab_prepared",
-        f"Concurrency lab armed: exactly 1 {seat_type} seat open at {slot_time} IST",
+        f"Concurrency lab armed: only 1 {seat_type} seat open at {slot_time} IST (later windows full)",
         actor="system",
     )
 
