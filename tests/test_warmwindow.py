@@ -597,3 +597,81 @@ def test_seat_counts_confirmed_and_waitlist_always_match():
     a2 = compute_analytics(s)
     assert a2["queue"]["waiting"] == 0
     assert next(sl for sl in serialize_state_view(s)["slots"] if sl["time"] == "10:15")["remaining"]["accessible"] == 1
+
+
+def test_cross_device_live_partition_prevents_double_booking_and_blocks_demo_reset(test_env):
+    _, client, _ = test_env
+    live = {"X-Session-Id": "live"}
+    sandbox = {"X-Session-Id": "s-sandbox01"}
+
+    # Demo reset & Race Lab MUST be rejected on "live"
+    assert client.post("/api/demo/reset", headers=live, json={"venue_id": "pune-pension"}).status_code == 403
+    assert (
+        client.post(
+            "/api/demo/concurrency-test",
+            headers=live,
+            json={
+                "venue_id": "pune-pension",
+                "slot_time": "10:15",
+                "seat_type": "accessible",
+                "request_count": 4,
+                "prepare_single_seat": True,
+            },
+        ).status_code
+        == 403
+    )
+
+    # Device A (phone) reads live state (no-store header) and books the 1 accessible seat at 10:15
+    st_before = client.get("/api/venues/pune-pension/state", headers=live)
+    assert st_before.status_code == 200
+    assert "no-store" in st_before.headers.get("cache-control", "")
+    assert st_before.json()["session_id"] == "live"
+    slot_before = next(s for s in st_before.json()["state"]["slots"] if s["time"] == "10:15")
+    assert slot_before["remaining"]["accessible"] == 1
+
+    phone_res = client.post(
+        "/api/reservations",
+        headers=live,
+        json={
+            "venue_id": "pune-pension",
+            "earliest_arrival": "10:15",
+            "preferred_slot": "10:15",
+            "seat_type": "accessible",
+            "with_companion": False,
+        },
+    )
+    assert phone_res.status_code == 201
+    assert phone_res.json()["booking"]["status"] == "confirmed"
+    assert phone_res.json()["booking"]["slot"] == "10:15"
+
+    # Device B (Mac) immediately sees 10:15 remaining == 0 and CANNOT double-book 10:15
+    st_after = client.get("/api/venues/pune-pension/state", headers=live)
+    slot_after = next(s for s in st_after.json()["state"]["slots"] if s["time"] == "10:15")
+    assert slot_after["remaining"]["accessible"] == 0
+
+    mac_res = client.post(
+        "/api/reservations",
+        headers=live,
+        json={
+            "venue_id": "pune-pension",
+            "earliest_arrival": "10:15",
+            "preferred_slot": "10:15",
+            "seat_type": "accessible",
+            "with_companion": False,
+        },
+    )
+    assert mac_res.status_code == 201
+    assert mac_res.json()["booking"]["slot"] != "10:15"
+
+    # Sandbox remains isolated and never alters the live partition
+    sb_reset = client.post(
+        "/api/demo/reset",
+        headers=sandbox,
+        json={"venue_id": "pune-pension", "scenario": "waitlist_promotion"},
+    )
+    assert sb_reset.status_code == 200
+    st_live_still = client.get("/api/venues/pune-pension/state", headers=live)
+    assert (
+        next(s for s in st_live_still.json()["state"]["slots"] if s["time"] == "10:15")["remaining"]["accessible"]
+        == 0
+    )

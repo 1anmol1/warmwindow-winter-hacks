@@ -246,6 +246,7 @@ export function MyPassView({
         ref: res.booking.ref,
         venue_id: activePass.venueId,
         venue_name: activePass.venueName,
+        date_ist: res.date_ist || activePass.dateIst,
         manage_key: activePass.manageKey,
         visitor_token: activePass.visitorToken,
         slot: res.booking.slot,

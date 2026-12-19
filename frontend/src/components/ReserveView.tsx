@@ -39,6 +39,8 @@ interface ReserveViewProps {
   onSelectVenue: (id: string) => void
   state: VenueStateView | null
   weather: WeatherContext | null
+  lastSyncedAt: string | null
+  syncing: boolean
   onStateChange: (s: VenueStateView) => void
   onRefresh: () => void
   onNavigate: (tab: TabId) => void
@@ -52,6 +54,8 @@ export function ReserveView({
   onSelectVenue,
   state,
   weather,
+  lastSyncedAt,
+  syncing,
   onStateChange,
   onRefresh,
   onNavigate,
@@ -74,6 +78,7 @@ export function ReserveView({
     replayed: boolean
     conflicts: number
     version: number
+    slotChangedFrom: string | null
   } | null>(null)
   const [duplicateModal, setDuplicateModal] = useState<{
     ref: string
@@ -83,6 +88,7 @@ export function ReserveView({
   } | null>(null)
   const confirmRef = useRef<HTMLDivElement | null>(null)
   const venueSectionRef = useRef<HTMLElement | null>(null)
+  const prevPreferredOpenRef = useRef<boolean>(false)
   // Synchronous ref guard prevents rapid multi-clicks before React disables the button.
   const inFlightRef = useRef(false)
   // Stable idempotency key per booking attempt so retries/parallel submits return the same pass.
@@ -131,7 +137,13 @@ export function ReserveView({
     return () => window.removeEventListener('keydown', onKey)
   }, [duplicateModal])
 
-  // Auto-calculate recommendation whenever visitor adjusts parameters
+  const slotSignature = state
+    ? state.slots
+        .map((s) => `${s.time}:${s.remaining.standard},${s.remaining.accessible},${s.remaining.companion}`)
+        .join('|')
+    : ''
+
+  // Auto-calculate recommendation whenever visitor adjusts parameters or live DB counts change
   useEffect(() => {
     if (!state || !state.slots.some((s) => s.time === earliest)) return
     let active = true
@@ -156,7 +168,25 @@ export function ReserveView({
     return () => {
       active = false
     }
-  }, [selectedVenueId, earliest, seatType, withCompanion, travelBuffer, preferredSlot, state?.analytics.capacity.available])
+  }, [selectedVenueId, earliest, seatType, withCompanion, travelBuffer, preferredSlot, slotSignature])
+
+  // Notify immediately when another device fills the slot this visitor currently has selected
+  useEffect(() => {
+    if (!preferredSlot || !state) {
+      prevPreferredOpenRef.current = false
+      return
+    }
+    const sl = state.slots.find((s) => s.time === preferredSlot)
+    const isOpen = sl
+      ? seatType === 'accessible'
+        ? sl.remaining.accessible > 0 && (!withCompanion || sl.remaining.companion > 0)
+        : sl.remaining[seatType] > 0
+      : false
+    if (prevPreferredOpenRef.current && !isOpen) {
+      announce(`${preferredSlot} IST just filled on another device — updating options.`, 'err')
+    }
+    prevPreferredOpenRef.current = isOpen
+  }, [preferredSlot, seatType, withCompanion, slotSignature])
 
   function findActiveExistingBooking() {
     const activeStatuses = new Set(['confirmed', 'waiting', 'checked_in'])
@@ -189,6 +219,13 @@ export function ReserveView({
     setSubmitting(true)
     try {
       const targetSlot = preferredSlot || rec?.recommended_slot || earliest
+      const targetLookedOpen = Boolean(
+        state.slots.find((s) => s.time === targetSlot && (
+          seatType === 'accessible'
+            ? s.remaining.accessible > 0 && (!withCompanion || s.remaining.companion > 0)
+            : s.remaining[seatType] > 0
+        )),
+      )
       const idempotencyKey = idemKeyRef.current || newIdemKey()
       idemKeyRef.current = idempotencyKey
       const res = await api.createReservation({
@@ -216,20 +253,30 @@ export function ReserveView({
         earliest_arrival: res.booking.earliest_arrival,
         created_at: res.booking.created_at,
       })
+      const slotChangedFrom =
+        targetSlot && res.booking.slot !== targetSlot && (res.booking.status === 'confirmed' || targetLookedOpen)
+          ? targetSlot
+          : null
       setConfirmation({
         booking: res.booking,
         manageKey: res.manage_key,
         replayed: res.replayed,
         conflicts: res.write_meta.conflicts,
         version: res.write_meta.version,
+        slotChangedFrom,
       })
+      if (slotChangedFrom) setPreferredSlot(null)
       const msg =
         res.booking.status === 'confirmed'
-          ? `Confirmed ${res.booking.ref} for ${res.booking.slot} IST.`
-          : `Added ${res.booking.ref} to waitlist.`
+          ? slotChangedFrom
+            ? `${slotChangedFrom} IST was just taken — confirmed ${res.booking.ref} at ${res.booking.slot} IST.`
+            : `Confirmed ${res.booking.ref} for ${res.booking.slot} IST.`
+          : slotChangedFrom
+            ? `${slotChangedFrom} IST was just taken — added ${res.booking.ref} to waitlist.`
+            : `Added ${res.booking.ref} to waitlist.`
       // Rotate the key after a confirmed response so an intentional second booking works normally.
       idemKeyRef.current = newIdemKey()
-      announce(msg, 'ok')
+      announce(msg, slotChangedFrom ? 'err' : 'ok')
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not complete reservation.'
       setError(msg)
@@ -426,12 +473,20 @@ export function ReserveView({
           </div>
           <div className="inline-row">
             {winterModeBadge}
+            <span className="small muted" aria-live="off">
+              {syncing
+                ? 'Syncing live DB…'
+                : lastSyncedAt
+                  ? `Live DB sync · ${formatIstTime(lastSyncedAt)}`
+                  : 'Connecting…'}
+            </span>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              disabled={syncing}
               onClick={() => {
                 onRefresh()
-                announce('Capacity refreshed.')
+                announce('Live capacity synced from DynamoDB.')
               }}
             >
               <RefreshCw size={14} /> Refresh
@@ -620,7 +675,7 @@ export function ReserveView({
                 disabled={submitting || !state.is_open}
               >
                 {submitting
-                  ? 'Saving atomically…'
+                  ? 'Checking live DB & saving…'
                   : buttonTargetSlot
                     ? `${t.confirmSeat} (${buttonTargetSlot} IST)`
                     : t.joinWaitlist}
@@ -634,18 +689,28 @@ export function ReserveView({
 
             {confirmation && (
               <div ref={confirmRef} className="stack-sm mt-1" style={{ scrollMarginTop: 88 }}>
-                <div className={`alert ${confirmation.booking.status === 'confirmed' ? 'alert-ok' : 'alert-warn'}`}>
+                <div
+                  className={`alert ${
+                    confirmation.slotChangedFrom || confirmation.booking.status !== 'confirmed'
+                      ? 'alert-warn'
+                      : 'alert-ok'
+                  }`}
+                >
                   <CheckCircle2 size={18} />
                   <div>
                     <strong>
                       {confirmation.booking.status === 'confirmed'
-                        ? `Indoor seat confirmed at ${confirmation.booking.slot} IST`
-                        : 'Added to automatic waiting list'}
+                        ? confirmation.slotChangedFrom
+                          ? `${confirmation.slotChangedFrom} IST was just taken — confirmed at ${confirmation.booking.slot} IST instead`
+                          : `Indoor seat confirmed at ${confirmation.booking.slot} IST`
+                        : confirmation.slotChangedFrom
+                          ? `${confirmation.slotChangedFrom} IST was just taken — added to waiting list`
+                          : 'Added to automatic waiting list'}
                     </strong>
                     <div className="small">
-                      Stored atomically at DB v{confirmation.version}
+                      Synced with live DynamoDB at v{confirmation.version}
                       {confirmation.conflicts > 0
-                        ? ` (recovered from ${confirmation.conflicts} concurrent write conflict${confirmation.conflicts > 1 ? 's' : ''})`
+                        ? ` (resolved ${confirmation.conflicts} concurrent write conflict${confirmation.conflicts > 1 ? 's' : ''})`
                         : ''}
                       . Saved automatically to <strong>My Pass</strong> on this device.
                     </div>

@@ -8,25 +8,22 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react'
-import { api, clearPassesForVenueLocal, formatIstTime, savePassLocal, scrollToOnMobile } from '../lib/api'
+import { api, formatIstTime, scrollToOnMobile } from '../lib/api'
 import type { ConcurrencyLabResult, VenueStateView } from '../types'
 import { StatusBadge } from './PassTicket'
 
 interface DemoLabViewProps {
   venueId: string
-  state: VenueStateView | null
   storageLabel: string
-  onStateChange: (s: VenueStateView) => void
   announce: (msg: string, kind?: 'ok' | 'err') => void
 }
 
 export function DemoLabView({
   venueId,
-  state,
   storageLabel,
-  onStateChange,
   announce,
 }: DemoLabViewProps) {
+  const [state, setState] = useState<VenueStateView | null>(null)
   const [step, setStep] = useState(0)
   const [firstRef, setFirstRef] = useState<{ ref: string; manageKey: string | null; token: string } | null>(null)
   const [secondRef, setSecondRef] = useState<string | null>(null)
@@ -54,6 +51,27 @@ export function DemoLabView({
     if (labResult) scrollToOnMobile(raceResultRef.current)
   }, [labResult?.summary.final_db_version])
 
+  // Load this browser's isolated s-* sandbox state so Try Demo never touches live bookings.
+  useEffect(() => {
+    let active = true
+    setStep(0)
+    setFirstRef(null)
+    setSecondRef(null)
+    setPromotedNote(null)
+    setLabResult(null)
+    api
+      .getVenueState(venueId, false, 'sandbox')
+      .then((res) => {
+        if (active) setState(res.state)
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to load demo sandbox.')
+      })
+    return () => {
+      active = false
+    }
+  }, [venueId])
+
   async function resetScenario() {
     setBusy(true)
     setError(null)
@@ -64,8 +82,7 @@ export function DemoLabView({
     setLabResult(null)
     try {
       const res = await api.resetDemo(venueId, 'waitlist_promotion')
-      clearPassesForVenueLocal(venueId)
-      onStateChange(res.state)
+      setState(res.state)
       const note = 'Demo reset: 10:15 IST holds the final accessible seat for the morning.'
       setLastOutcome(note)
       announce('Demo reset (10:15 IST is the final seat).')
@@ -85,32 +102,20 @@ export function DemoLabView({
       // Load the dedicated promotion scenario so Step 2 genuinely hits the waitlist
       // and Step 3 triggers automatic FIFO promotion using normal allocation rules.
       await api.resetDemo(venueId, 'waitlist_promotion')
-      clearPassesForVenueLocal(venueId)
-      const res = await api.createReservation({
-        venue_id: venueId,
-        earliest_arrival: '10:15',
-        preferred_slot: '10:15',
-        seat_type: 'accessible',
-        with_companion: false,
-        travel_buffer_minutes: 10,
-        booked_by: 'self',
-      })
-      onStateChange(res.state)
+      const res = await api.createReservation(
+        {
+          venue_id: venueId,
+          earliest_arrival: '10:15',
+          preferred_slot: '10:15',
+          seat_type: 'accessible',
+          with_companion: false,
+          travel_buffer_minutes: 10,
+          booked_by: 'self',
+        },
+        'sandbox',
+      )
+      setState(res.state)
       setFirstRef({ ref: res.booking.ref, manageKey: res.manage_key, token: res.visitor_token })
-      savePassLocal({
-        ref: res.booking.ref,
-        venue_id: venueId,
-        venue_name: res.state.venue.name,
-        date_ist: res.state.date_ist,
-        manage_key: res.manage_key,
-        visitor_token: res.visitor_token,
-        slot: res.booking.slot,
-        seat_type: res.booking.seat_type,
-        with_companion: false,
-        status: res.booking.status,
-        earliest_arrival: res.booking.earliest_arrival,
-        created_at: res.booking.created_at,
-      })
       setStep(1)
       const note =
         res.booking.status === 'confirmed'
@@ -133,16 +138,19 @@ export function DemoLabView({
     setBusy(true)
     setError(null)
     try {
-      const res = await api.createReservation({
-        venue_id: venueId,
-        earliest_arrival: '10:15',
-        preferred_slot: '10:15',
-        seat_type: 'accessible',
-        with_companion: false,
-        travel_buffer_minutes: 10,
-        booked_by: 'caregiver',
-      })
-      onStateChange(res.state)
+      const res = await api.createReservation(
+        {
+          venue_id: venueId,
+          earliest_arrival: '10:15',
+          preferred_slot: '10:15',
+          seat_type: 'accessible',
+          with_companion: false,
+          travel_buffer_minutes: 10,
+          booked_by: 'caregiver',
+        },
+        'sandbox',
+      )
+      setState(res.state)
       setSecondRef(res.booking.ref)
       setStep(2)
       const note =
@@ -167,13 +175,16 @@ export function DemoLabView({
     setBusy(true)
     setError(null)
     try {
-      const res = await api.cancelReservation({
-        venue_id: venueId,
-        ref: firstRef.ref,
-        visitor_token: firstRef.token,
-        manage_key: firstRef.manageKey || undefined,
-      })
-      onStateChange(res.state)
+      const res = await api.cancelReservation(
+        {
+          venue_id: venueId,
+          ref: firstRef.ref,
+          visitor_token: firstRef.token,
+          manage_key: firstRef.manageKey || undefined,
+        },
+        'sandbox',
+      )
+      setState(res.state)
       const msg =
         res.promoted.length > 0
           ? `${res.promoted.map((p) => `${p.ref} → ${p.slot} IST`).join(', ')} promoted automatically!`
@@ -214,10 +225,10 @@ export function DemoLabView({
         prepare_single_seat: true,
       })
       setLabResult(res)
-      onStateChange(res.state)
+      setState(res.state)
       announce(
         res.invariant_passed
-          ? `Race passed: 1 won ${raceSlot}, ${res.summary.waitlisted} waitlisted.`
+          ? `Race passed: 1 won ${targetSlot}, ${res.summary.waitlisted} waitlisted.`
           : 'Unexpected race result — check table.',
         res.invariant_passed ? 'ok' : 'err',
       )

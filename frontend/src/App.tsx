@@ -31,12 +31,16 @@ export function App() {
   const [venueId, setVenueId] = useState<string>('pune-pension')
   const [venueState, setVenueState] = useState<VenueStateView | null>(null)
   const [weather, setWeather] = useState<WeatherContext | null>(null)
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
+  const [syncing, setSyncing] = useState(false)
   const [loading, setLoading] = useState(true)
   const [slowStart, setSlowStart] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null)
   const toastTimerRef = useRef<number | null>(null)
+  const weatherFetchRef = useRef<number>(0)
+  const syncInFlightRef = useRef(false)
 
   const t = COPY[lang]
 
@@ -51,17 +55,33 @@ export function App() {
     document.documentElement.lang = lang
   }, [lang])
 
-  const loadVenue = useCallback(async (id: string) => {
+  const loadVenue = useCallback(async (id: string, includeWeather?: boolean) => {
+    if (syncInFlightRef.current) return
+    syncInFlightRef.current = true
+    setSyncing(true)
+    const shouldFetchWeather =
+      includeWeather === true || Date.now() - weatherFetchRef.current > 60_000
     try {
-      const res = await api.getVenueState(id, true)
+      const res = await api.getVenueState(id, shouldFetchWeather, 'live')
       setVenueState(res.state)
-      if (res.weather) setWeather(res.weather)
+      setLastSyncedAt(new Date().toISOString())
+      if (res.weather) {
+        setWeather(res.weather)
+        weatherFetchRef.current = Date.now()
+      }
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to reach WarmWindow backend.')
     } finally {
+      syncInFlightRef.current = false
+      setSyncing(false)
       setLoading(false)
     }
+  }, [])
+
+  const applyLiveState = useCallback((next: VenueStateView) => {
+    setVenueState(next)
+    setLastSyncedAt(new Date().toISOString())
   }, [])
 
   const bootstrap = useCallback(() => {
@@ -75,7 +95,7 @@ export function App() {
         setMeta(m)
         const initial = m.venues[0]?.id || 'pune-pension'
         setVenueId(initial)
-        return loadVenue(initial)
+        return loadVenue(initial, true)
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : 'Could not load WarmWindow metadata.')
@@ -90,13 +110,23 @@ export function App() {
     bootstrap()
   }, [bootstrap])
 
-  // Gentle periodic refresh every 30s so capacity feels alive
+  // Real-time cross-device sync: poll shared live DynamoDB state every 4s while tab is visible,
+  // and immediately refresh on focus / visibility change so phone & Mac stay in lockstep.
   useEffect(() => {
     if (!meta) return
-    const timer = window.setInterval(() => {
-      loadVenue(venueId)
-    }, 30_000)
-    return () => window.clearInterval(timer)
+    const syncIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadVenue(venueId, false)
+      }
+    }
+    const timer = window.setInterval(syncIfVisible, 4_000)
+    window.addEventListener('focus', syncIfVisible)
+    document.addEventListener('visibilitychange', syncIfVisible)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', syncIfVisible)
+      document.removeEventListener('visibilitychange', syncIfVisible)
+    }
   }, [meta, venueId, loadVenue])
 
   function handleSelectVenue(id: string) {
@@ -104,7 +134,7 @@ export function App() {
     setLoading(true)
     const found = meta?.venues.find((v) => v.id === id)
     if (found) announce(`Switched to ${found.short_name} (${found.city}).`)
-    loadVenue(id)
+    void loadVenue(id, true)
   }
 
   function announce(msg: string, kind: 'ok' | 'err' = 'ok') {
@@ -296,8 +326,10 @@ export function App() {
                 onSelectVenue={handleSelectVenue}
                 state={venueState}
                 weather={weather}
-                onStateChange={setVenueState}
-                onRefresh={() => loadVenue(venueId)}
+                lastSyncedAt={lastSyncedAt}
+                syncing={syncing}
+                onStateChange={applyLiveState}
+                onRefresh={() => loadVenue(venueId, false)}
                 onNavigate={setTab}
                 announce={announce}
               />
@@ -309,7 +341,7 @@ export function App() {
                 venues={meta?.venues || []}
                 selectedVenueId={venueId}
                 state={venueState}
-                onStateChange={setVenueState}
+                onStateChange={applyLiveState}
                 announce={announce}
               />
             )}
@@ -317,9 +349,7 @@ export function App() {
             {tab === 'demo' && (
               <DemoLabView
                 venueId={venueId}
-                state={venueState}
                 storageLabel={meta?.storage.mode_label || 'Boto3 SDK'}
-                onStateChange={setVenueState}
                 announce={announce}
               />
             )}
@@ -329,8 +359,8 @@ export function App() {
                 venueId={venueId}
                 state={venueState}
                 passcodeConfigured={Boolean(meta?.coordinator_passcode_configured)}
-                onStateChange={setVenueState}
-                onRefresh={() => loadVenue(venueId)}
+                onStateChange={applyLiveState}
+                onRefresh={() => loadVenue(venueId, false)}
                 announce={announce}
               />
             )}

@@ -15,6 +15,8 @@ const SESSION_KEY = 'ww_session_id'
 const PASSES_KEY = 'ww_saved_passes'
 const COORD_TOKEN_KEY = 'ww_coord_token'
 
+export type SessionScope = 'live' | 'sandbox'
+
 export function getOrCreateSessionId(): string {
   let id = localStorage.getItem(SESSION_KEY)
   if (!id || id.length < 8) {
@@ -24,6 +26,14 @@ export function getOrCreateSessionId(): string {
     localStorage.setItem(SESSION_KEY, id)
   }
   return id
+}
+
+/**
+ * Shared "live" partition connects phone, tablet, and desktop to the same DynamoDB venue state.
+ * "sandbox" keeps Try Demo and Race Lab isolated in this browser's private s-* partition.
+ */
+export function getSessionId(scope: SessionScope = 'live'): string {
+  return scope === 'sandbox' ? getOrCreateSessionId() : 'live'
 }
 
 export function getCoordinatorToken(): string | null {
@@ -78,11 +88,16 @@ export function scrollToOnMobile(el: HTMLElement | null): void {
   }, 60)
 }
 
-async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function apiFetch<T>(
+  path: string,
+  options: RequestInit = {},
+  scope: SessionScope = 'live',
+): Promise<T> {
   const headers = new Headers(options.headers || {})
-  headers.set('X-Session-Id', getOrCreateSessionId())
+  headers.set('X-Session-Id', getSessionId(scope))
+  headers.set('Cache-Control', 'no-cache')
   const coordToken = getCoordinatorToken()
-  if (coordToken && !headers.has('X-Coordinator-Token')) {
+  if (scope === 'live' && coordToken && !headers.has('X-Coordinator-Token')) {
     headers.set('X-Coordinator-Token', coordToken)
   }
   if (options.body && !headers.has('Content-Type')) {
@@ -103,7 +118,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 
 export const api = {
   getMeta: () => apiFetch<AppMeta>('/api/meta'),
-  getVenueState: (venueId: string, includeWeather = true) =>
+  getVenueState: (venueId: string, includeWeather = true, scope: SessionScope = 'live') =>
     apiFetch<{
       session_id: string
       version: number
@@ -111,7 +126,11 @@ export const api = {
       storage_label: string
       state: VenueStateView
       weather?: WeatherContext
-    }>(`/api/venues/${encodeURIComponent(venueId)}/state?include_weather=${includeWeather}`),
+    }>(
+      `/api/venues/${encodeURIComponent(venueId)}/state?include_weather=${includeWeather}`,
+      {},
+      scope,
+    ),
   getWeather: (venueId: string) =>
     apiFetch<WeatherContext>(`/api/venues/${encodeURIComponent(venueId)}/weather`),
   recommend: (
@@ -128,16 +147,19 @@ export const api = {
       `/api/venues/${encodeURIComponent(venueId)}/recommend`,
       { method: 'POST', body: JSON.stringify({ venue_id: venueId, ...body }) },
     ),
-  createReservation: (body: {
-    venue_id: string
-    earliest_arrival: string
-    preferred_slot?: string | null
-    seat_type: SeatType
-    with_companion: boolean
-    travel_buffer_minutes: number
-    booked_by: 'self' | 'caregiver'
-    idempotency_key?: string
-  }) =>
+  createReservation: (
+    body: {
+      venue_id: string
+      earliest_arrival: string
+      preferred_slot?: string | null
+      seat_type: SeatType
+      with_companion: boolean
+      travel_buffer_minutes: number
+      booked_by: 'self' | 'caregiver'
+      idempotency_key?: string
+    },
+    scope: SessionScope = 'live',
+  ) =>
     apiFetch<{
       session_id: string
       booking: Booking
@@ -146,7 +168,7 @@ export const api = {
       replayed: boolean
       write_meta: { version: number; retries: number; conflicts: number; elapsed_ms: number }
       state: VenueStateView
-    }>('/api/reservations', { method: 'POST', body: JSON.stringify(body) }),
+    }>('/api/reservations', { method: 'POST', body: JSON.stringify(body) }, scope),
   lookupReservation: (
     venueId: string,
     body: { ref: string; manage_key?: string; visitor_token?: string; date_ist?: string },
@@ -164,19 +186,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  cancelReservation: (body: {
-    venue_id: string
-    ref: string
-    manage_key?: string
-    visitor_token?: string
-    date_ist?: string
-  }) =>
+  cancelReservation: (
+    body: {
+      venue_id: string
+      ref: string
+      manage_key?: string
+      visitor_token?: string
+      date_ist?: string
+    },
+    scope: SessionScope = 'live',
+  ) =>
     apiFetch<{ booking: Booking; date_ist: string; promoted: Booking[]; state: VenueStateView }>(
       '/api/reservations/cancel',
       {
         method: 'POST',
         body: JSON.stringify(body),
       },
+      scope,
     ),
   rescheduleReservation: (body: {
     venue_id: string
@@ -267,10 +293,14 @@ export const api = {
     venueId: string,
     scenario: 'default' | 'last_accessible' | 'waitlist_promotion' = 'waitlist_promotion',
   ) =>
-    apiFetch<{ session_id: string; version: number; state: VenueStateView }>('/api/demo/reset', {
-      method: 'POST',
-      body: JSON.stringify({ venue_id: venueId, scenario }),
-    }),
+    apiFetch<{ session_id: string; version: number; state: VenueStateView }>(
+      '/api/demo/reset',
+      {
+        method: 'POST',
+        body: JSON.stringify({ venue_id: venueId, scenario }),
+      },
+      'sandbox',
+    ),
   runConcurrencyLab: (body: {
     venue_id: string
     slot_time: string
@@ -278,10 +308,14 @@ export const api = {
     request_count: number
     prepare_single_seat: boolean
   }) =>
-    apiFetch<ConcurrencyLabResult>('/api/demo/concurrency-test', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+    apiFetch<ConcurrencyLabResult>(
+      '/api/demo/concurrency-test',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      'sandbox',
+    ),
 }
 
 export function formatIstTime(iso: string | null | undefined): string {

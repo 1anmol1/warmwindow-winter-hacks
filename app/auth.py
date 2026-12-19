@@ -68,6 +68,9 @@ def make_coordinator_token(session_id: str, scope: str = "demo_session") -> str:
 def is_valid_session_id(value: str | None) -> bool:
     if not value:
         return False
+    # "live" is the shared cross-device partition (aligned with EventBridge sweep).
+    if value == "live":
+        return True
     if len(value) < 8 or len(value) > 48:
         return False
     return all(ch.isalnum() or ch in ("-", "_") for ch in value)

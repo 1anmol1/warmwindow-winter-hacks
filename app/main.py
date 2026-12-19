@@ -185,6 +185,8 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store, max-age=0"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "img-src 'self' data: blob:; "
@@ -707,6 +709,11 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
     ) -> Dict[str, Any]:
         if not settings.demo_mode:
             raise HTTPException(status_code=403, detail="Demo mode is disabled.")
+        if session_id == "live":
+            raise HTTPException(
+                status_code=403,
+                detail="Demo reset is sandbox-only and cannot modify live venue bookings.",
+            )
         if not _rate_limiter.allow(f"reset:{client_ip(request)}", 20, 60):
             raise HTTPException(status_code=429, detail="Reset rate limit reached. Wait a few seconds.")
         venue_id = req.venue_id or VENUE_CATALOG[0]["id"]
@@ -743,6 +750,11 @@ def create_app(store_override: Optional[Store] = None) -> FastAPI:
         """
         if not settings.demo_mode:
             raise HTTPException(status_code=403, detail="Demo lab is disabled.")
+        if session_id == "live":
+            raise HTTPException(
+                status_code=403,
+                detail="Race Lab is sandbox-only and cannot modify live venue bookings.",
+            )
         if not _rate_limiter.allow(f"lab:{client_ip(request)}", 6, 60):
             raise HTTPException(status_code=429, detail="Concurrency lab is rate-limited (6 runs/min). Please pause briefly.")
         if req.request_count > settings.max_concurrent_lab_requests:
