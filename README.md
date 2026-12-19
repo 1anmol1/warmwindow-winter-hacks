@@ -1,217 +1,138 @@
-# WarmWindow 2.0 — A warmer way to wait
+# WarmWindow — A warmer way to wait
 
 <p align="left">
-  <img src="frontend/public/favicon.svg" alt="WarmWindow logo" width="56" height="56" />
+  <img src="frontend/public/favicon.svg" alt="WarmWindow logo" width="48" height="48" />
 </p>
 
-**Nobody should have to stand in the cold just to get their turn.**
+An elderly person or their caregiver reserves a warm indoor seat for a 15-minute window instead of standing outside in the cold.
 
-> **AWS Winter Hacks 2026** (WeMakeDevs × AWS Builder Center) · Solo Entry Prototype by **Anmol Patil** (B.Tech CSE, Class of 2027)
+- **GitHub:** https://github.com/1anmol1/warmwindow-winter-hacks
+- **Stack:** Python (FastAPI, Boto3), React + TypeScript + Vite, Amazon DynamoDB (verified locally on DynamoDB Local 3.3.2), AWS SAM (`template.yaml`)
 
-WarmWindow is a winter-aware, accessibility-first indoor waiting and arrival coordination platform. It helps elderly visitors, people with mobility limitations, caregivers, and everyday residents avoid standing outside crowded public-service centres on cold winter mornings — by coordinating limited indoor seating across staggered **15-minute windows (IST)** using **Boto3 optimistic concurrency control** over the **Amazon DynamoDB** protocol.
+*(Live Render URL and demo video link will be added once deployed and uploaded.)*
 
 ---
 
-## Status & Links
+## The problem and who it is for
 
-| Item | Status / Link |
+On cold mornings in India, people visiting pension offices, municipal centres, community halls, or public libraries often arrive early and wait outside because indoor rooms only hold a few seats. For elderly visitors, people with mobility limitations, and caregivers, standing outside in winter air or fog is unnecessarily uncomfortable.
+
+WarmWindow coordinates limited indoor waiting capacity across staggered 15-minute IST windows. A visitor chooses a centre, picks their earliest arrival time and seating type, and leaves home knowing a seat is waiting — with no names, phone numbers, Aadhaar, addresses, or medical details collected.
+
+---
+
+## What it does
+
+- **Protected accessible seating:** Tracks `standard`, `accessible`, and `companion` seats separately. Standard bookings never consume protected accessible seats, and accessible + companion seats allocate atomically.
+- **Cold-exposure-aware recommendations:** Scores candidate 15-minute windows using open capacity, indoor crowding, walking/travel buffer, venue winter mode (`Normal`, `Winter Watch`, or `Cold Wave` +5 min), and live coarse weather from Open-Meteo (with honest fallback when offline).
+- **Fair FIFO waitlist promotion:** Cancelling, completing, expiring, or marking a seat as no-show automatically promotes the oldest compatible waiting request. A blocked earlier request does not stall a later compatible one.
+- **Anonymous QR passes & caregiver booking:** Issues unguessable `WW-` references with SHA-256 hashed manage keys, HMAC-signed visitor tokens, idempotency keys, downloadable SVG passes, and check-in / reschedule / cancel controls.
+- **Built for readability:** English, हिन्दी (Hindi), and मराठी (Marathi) cover the visitor booking flow; Coordinator, Demo, and AWS views are currently English (labelled in the selector). Includes a one-click Large text mode and keyboard-accessible controls.
+
+| Desktop (`1440×2100`) | Tablet (`768×1024`) |
 | --- | --- |
-| **GitHub Repository** | https://github.com/1anmol1/warmwindow-winter-hacks |
-| **Live Public Deployment (Render)** | Pending Render CLI login / deployment (blueprint ready in [`render.yaml`](render.yaml)) |
-| **Demo Video (≤ 3 min, YouTube)** | Pending recording — exact script ready in [`docs/hackathon/demo-video-script.md`](docs/hackathon/demo-video-script.md) |
-| **Local Default Storage Mode** | Boto3 SDK + Custom Local SQLite Adapter (zero setup) |
-| **Official AWS Tooling Verified** | **AWS DynamoDB Local 3.3.2** (Java JAR) — 10-thread concurrency race **PASSED** (1 winner, 19 conflicts resolved, 1 auto-promotion) |
-| **Live AWS Cloud Deployment** | Optional via [`template.yaml`](template.yaml) (API Gateway + Lambda + DynamoDB + CloudWatch) — not yet deployed to an AWS cloud account |
-
-> **Prototype notice:** All four Indian venues (`Shivajinagar Pension & Seva Kendra — Pune`, `Lajpat Nagar Community Assistance Hall — New Delhi`, `Gomti Nagar Municipal Service Room — Lucknow`, `Hall Gate Public Library Waiting Annexe — Amritsar`) are **fictional demonstration data**. No names, phone numbers, Aadhaar, addresses, or medical records are collected. WarmWindow is not a live government or emergency service.
+| ![WarmWindow desktop view](docs/screenshots/desktop-full.png) | ![WarmWindow tablet view](docs/screenshots/tablet-home.png) |
 
 ---
 
-## Real Interface Screenshots
+## Where AWS fits
 
-Captured directly from headless Google Chrome running the built React + FastAPI app at `http://127.0.0.1:8000`:
+Every reservation, cancellation, check-in, capacity edit, and expiry sweep runs through **Boto3 / Botocore** against the Amazon DynamoDB protocol:
 
-| Desktop View (`1440×2100`) | Tablet View (`768×1024`) |
-| --- | --- |
-| ![WarmWindow 2.0 Desktop Interface](docs/screenshots/desktop-full.png) | ![WarmWindow 2.0 Tablet Interface](docs/screenshots/tablet-home.png) |
-
----
-
-## What Makes WarmWindow Different
-
-1. **Cold-exposure-aware arrival recommendations:** Scores every candidate 15-minute window using compatible seat availability, indoor occupancy pressure, waiting-list demand, configurable walking/travel buffer, venue winter mode (`Normal` / `Winter Watch` / `Cold Wave +5 min`), and optional live **Open-Meteo** weather data — returning a transparent plain-language explanation.
-2. **Accessibility-first protected seating:** Tracks `standard`, `accessible`, and `companion` seats separately. Standard reservations **never** consume protected accessible capacity. Visitors never disclose a medical condition. Accessible + companion pairs allocate atomically.
-3. **Fair, deterministic FIFO waitlist promotion:** Releasing, completing, expiring, or marking a booking as no-show automatically reconsiders waiting requests in FIFO order within compatible categories. A blocked earlier request never stalls a later compatible request.
-4. **Concurrency-safe Boto3 reservation engine:** Every state mutation runs an atomic read-modify-conditional-write (`attribute_not_exists(pk)` or `#v = :v`) with bounded exponential backoff + full jitter on `ConditionalCheckFailedException`.
-5. **Interactive Judge Sandbox & Real Race Lab:** Each judge gets an isolated session partition key (`SESSION#<sid>#VENUE#<vid>`). Walk through the 3-step last-seat & promotion story, then fire **2–10 real simultaneous Python threads** synchronized on a `threading.Barrier` to verify the single-winner invariant live.
-6. **Inclusive civic UX:** English, हिन्दी (Hindi), and मराठी (Marathi) essential visitor UI, **Large text / senior-friendly mode**, keyboard navigation, ARIA live announcements, QR-coded anonymous passes, downloadable SVG tickets, printable coordinator sheets, and caregiver-assisted booking.
-
----
-
-## Try the Demo in 30 Seconds
-
-1. Start the app locally (see below) and open `http://127.0.0.1:8000`.
-2. Click **Try Demo** in the top navigation.
-3. **Step 1:** Click **Reserve 10:15** — takes the final accessible seat.
-4. **Step 2:** Click **Send 2nd request** — enters the waitlist (or spills to a later window) instead of overbooking.
-5. **Step 3:** Click **Release & promote** — cancels the first pass and promotes the waiting request automatically.
-6. **Step 4 (Race Lab):** Pick **6 or 10 concurrent threads** and click **Fire simultaneous requests** — inspect real DB versions, `ConditionalCheckFailedException` conflict counts, and retries.
-
----
-
-## Architecture & Meaningful AWS Usage
+- **Amazon DynamoDB (key design):** Each `(session, venue, date)` queue state lives under `pk = SESSION#<sid>#VENUE#<vid>`, `sk = DATE#<YYYY-MM-DD>`. Append-only audit entries share the same partition key (`sk = EVENT#<ISO-UTC>#<version>`) so reads use consistent `GetItem` and `Query` with zero full-table scans.
+- **Optimistic concurrency control:** Every write sends `ConditionExpression="attribute_not_exists(pk)"` (version 0) or `"#v = :v"` (version > 0). On `ConditionalCheckFailedException`, `app/store.py` reloads fresh state and retries up to 16 times using bounded exponential backoff with full jitter.
+- **Production fail-closed safety:** When `APP_ENV=production`, the app refuses to start without `SESSION_SECRET` and refuses to fall back to local SQLite unless `ALLOW_SQLITE_FALLBACK=true` is explicitly set for temporary staging. Tables are never auto-created in production.
+- **DynamoDB TTL:** Isolated judge sandbox partitions (`s-*`) carry a numeric `ttl` attribute (default 48 hours) so DynamoDB cleans up old test sessions automatically.
+- **AWS SAM (`template.yaml`):** Defines API Gateway HTTP API (with distributed request throttling), Lambda (`Mangum` serving both `/api/*` and the built React app), DynamoDB (`PAY_PER_REQUEST`, `ap-south-1`), a 5-minute **EventBridge** scheduled Lambda (`app/sweep.py`) that expires overdue non-sandbox reservations and promotes waitlists, and 7-day **CloudWatch** log retention.
 
 ```mermaid
 flowchart LR
-  U[Browser: React + TypeScript] --> API[FastAPI Backend / Lambda Handler]
-  API --> E[Allocation & Recommendation Engine]
-  E --> SDK[Boto3 / Botocore Client]
-  SDK -->|DATABASE_MODE=dynamodb| DDB[(Amazon DynamoDB Cloud)]
-  SDK -->|DATABASE_MODE=dynamodb_local| LOCAL[(Official AWS DynamoDB Local JAR)]
-  SDK -->|DATABASE_MODE=local_adapter| SQL[(Custom Local SQLite Adapter)]
-  API -. optional live weather .-> OM[Open-Meteo API]
-  SAM[AWS SAM template.yaml] -. optional cloud deploy .-> DDB
-  SAM -.-> APIGW[API Gateway HTTP API + Lambda + CloudWatch]
+  U[React + TypeScript SPA] --> API[FastAPI / API Gateway + Lambda]
+  API --> ENG[Allocation & Weather Engine]
+  ENG --> B3[Boto3 Conditional PutItem]
+  B3 --> DDB[(DynamoDB / DynamoDB Local)]
+  EB[EventBridge 5-min Schedule] --> SW[Sweep Lambda]
+  SW --> B3
+  API -. logs .-> CW[CloudWatch Logs]
 ```
 
-### DynamoDB Data Model
-
-| Record Type | Partition Key (`pk`) | Sort Key (`sk`) | Purpose |
-| --- | --- | --- | --- |
-| Venue Queue State | `SESSION#<session_id>#VENUE#<venue_id>` | `DATE#<YYYY-MM-DD>` | Versioned state (`version`, `payload`, `updated_at`) for atomic CAS |
-| Audit Event | `SESSION#<session_id>#VENUE#<venue_id>` | `EVENT#<ISO-UTC>#<version>` | Append-only audit trail queried via `KeyConditionExpression` (`begins_with(sk, "EVENT#")`) |
-
-### Concurrency Control (Optimistic Locking)
-
-1. Read state consistently (`ConsistentRead=True`) and note version `v`.
-2. Run pure allocation / transition logic in memory.
-3. Write `v + 1` with `ConditionExpression`:
-   - `attribute_not_exists(pk)` when `v == 0`
-   - `#v = :v` when `v > 0`
-4. On `ConditionalCheckFailedException`, increment conflict metrics, sleep with **bounded exponential backoff + full jitter**, and retry up to 16 times (20 in Race Lab).
-
-### Reservation State Machine
-
-```mermaid
-stateDiagram-v2
-  [*] --> confirmed: seat compatible
-  [*] --> waiting: compatible windows full
-  waiting --> confirmed: auto-promoted on release
-  waiting --> cancelled
-  waiting --> expired
-  confirmed --> checked_in
-  confirmed --> cancelled
-  confirmed --> expired
-  confirmed --> no_show
-  checked_in --> completed
-  checked_in --> cancelled
-```
+**Latest verified concurrency run (official AWS DynamoDB Local 3.3.2, 10 barrier-synchronized threads):**
+- `1` winner got the last `10:15 IST` accessible seat
+- `4` overflowed safely to later windows
+- `5` joined the waitlist
+- `10` unique references created
+- `20` `ConditionalCheckFailedException` conflicts recovered
+- `11` append-only `EVENT#` audit items queried
+- `1` waiting visitor promoted on release; `ttl` verified on sandbox item
+- EventBridge sweep verified on `live` partition (`13` overdue bookings expired at 12:00 IST, `1` waitlisted visitor promoted)
 
 ---
 
-## Technology Stack
+## Try the demo
 
-- **Frontend:** React 18, TypeScript, Vite, Lucide React icons, `qrcode` (MIT), custom WCAG-conscious CSS design system (no heavy UI bloat).
-- **Backend:** Python 3.12+/3.13, FastAPI, Pydantic v2, Uvicorn, Mangum (AWS Lambda adapter), `httpx`, `python-dotenv`.
-- **AWS SDK & Tooling:** `boto3`, `botocore` (Apache-2.0), official **AWS DynamoDB Local 3.3.2** (verified locally), **AWS SAM** (`template.yaml` ready for API Gateway + Lambda + DynamoDB + CloudWatch).
-- **Weather:** Open-Meteo (CC BY 4.0) with coarse city coordinates, 4s timeout, 15-min TTL cache, and honest offline fallback.
-- **Testing & CI:** `pytest`, FastAPI `TestClient`, multi-threaded `ThreadPoolExecutor` + `threading.Barrier` race tests, GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+1. Open the app and click **Try Demo** (each browser gets an isolated sandbox partition).
+2. Click **Step 1 — Reserve 10:15** to take the last accessible seat.
+3. Click **Step 2 — Send 2nd request** to watch it enter the waiting list instead of double-booking.
+4. Click **Step 3 — Release & promote** to free the seat and promote the waiting visitor automatically.
+5. Scroll down to test **6 or 10 simultaneous requests** for the same last seat (click **Show technical details** for DB versions, conflict counts, and timings).
 
 ---
 
-## Run Locally (Zero AWS Account Required)
+## Run it locally
+
+### Option A — Quick start (offline SQLite adapter, no AWS account needed)
 
 ```sh
 python3 -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\Activate.ps1
+source .venv/bin/activate
 pip install -r requirements.txt
 npm --prefix frontend ci
 npm --prefix frontend run build
 python run.py
 ```
 
-Open **http://127.0.0.1:8000** (API docs at `http://127.0.0.1:8000/api/docs`).
+Open `http://127.0.0.1:8000` (API docs: `http://127.0.0.1:8000/api/docs`).
 
-### Run Against Official AWS DynamoDB Local (Optional, No Cloud Cost)
-
-With Java 17+ installed and DynamoDB Local extracted to `.dynamodb-local/`:
+### Option B — Against official AWS DynamoDB Local (Java 17+)
 
 ```sh
-java -Djava.library.path=.dynamodb-local/DynamoDBLocal_lib -jar .dynamodb-local/DynamoDBLocal.jar -inMemory -sharedDb -port 8001
-# In a second terminal:
+java -Djava.library.path=.dynamodb-local/DynamoDBLocal_lib \
+  -jar .dynamodb-local/DynamoDBLocal.jar -inMemory -sharedDb -port 8001
+
+# Second terminal:
 DATABASE_MODE=dynamodb_local DYNAMODB_ENDPOINT_URL=http://127.0.0.1:8001 python run.py
 ```
 
-### Run Automated Tests
+### Tests
 
 ```sh
 python -m pytest -v
 ```
 
-Latest verified run: **17 passed, 0 failed** in 2.67s (`tests/test_warmwindow.py`), plus **10-thread concurrency verification PASSED on official AWS DynamoDB Local 3.3.2** (`1` winner, `19` conditional conflicts resolved, `1` auto-promotion, `11` audit rows queried). See [`docs/hackathon/test-results.md`](docs/hackathon/test-results.md).
+Latest run: **23 passed, 0 failed** (1 Starlette `httpx` deprecation warning). Summary in [`docs/hackathon/test-results.md`](docs/hackathon/test-results.md).
 
 ---
 
-## Environment Configuration
+## Honest limitations
 
-Copy [`.env.example`](.env.example) to `.env`. Never commit secrets or AWS keys.
-
-| Variable | Description |
-| --- | --- |
-| `APP_ENV` | `development` or `production` |
-| `PORT` | Server port (Render sets this automatically) |
-| `DATABASE_MODE` | `auto`, `dynamodb`, `dynamodb_local`, or `local_adapter` |
-| `AWS_REGION` | AWS region (default `ap-south-1`) |
-| `DYNAMODB_TABLE_NAME` | Target DynamoDB table name |
-| `DYNAMODB_ENDPOINT_URL` | Endpoint for DynamoDB Local |
-| `SESSION_SECRET` | Random secret for HMAC-signed visitor & coordinator tokens |
-| `COORDINATOR_ACCESS_CODE` | Optional passcode for non-demo global coordinator mode |
-| `DEMO_MODE` | `true` enables isolated judge demo sandbox & Race Lab |
-| `WEATHER_ENABLED` | `true` enables optional Open-Meteo lookups |
+- All four venues (`Pune`, `New Delhi`, `Lucknow`, `Amritsar`) are fictional demonstration data. A waiting seat is not a guaranteed government counter appointment.
+- No SMS or WhatsApp notifications are sent, and no real service-centre hardware is connected.
+- Each `(session, venue, date)` queue state is stored in one versioned DynamoDB item. That keeps single-centre allocation atomic, but high-traffic production centres would shard by 15-minute window and use `TransactWriteItems` to avoid write contention and DynamoDB's 400 KB item limit.
+- Rate limiting and Open-Meteo weather caching are in-memory per process; on multi-instance Lambda, API Gateway HTTP API throttling provides the primary distributed rate limit.
+- On Render's free plan, idle instances sleep and take roughly 30–50 seconds to wake up.
 
 ---
 
-## Render Deployment
+## What was built during Winter Hacks vs. earlier prototype
 
-[`render.yaml`](render.yaml) configures a single free-tier Python web service that installs backend packages, builds the React SPA, binds to `0.0.0.0:$PORT`, and serves `/api/health` for health checks.
-
-> **Note:** Render's free tier spins down after inactivity (cold start ~30–50s). When live AWS DynamoDB credentials are not configured in Render, the app falls back to ephemeral local SQLite storage and shows a clear warning banner.
+All commits currently in this repository are dated **19 December 2026** (within the Dec 17–20 event window): four initial v1 commits (stdlib HTTP server + basic Boto3 local adapter + static UI) followed by the WarmWindow 2.0 refactor (FastAPI, React/TS, composite-key DynamoDB Local verification, EventBridge sweep, TTL, security hardening, EN/HI/MR booking flow). *(If any earlier planning or prior prototype work happened before Dec 17, I will confirm and document it here explicitly.)*
 
 ---
 
-## Optional Real AWS Cloud Deployment (SAM)
+## AI assistance disclosure, credits and license
 
-```sh
-sam validate --lint
-sam build
-sam deploy --guided   # choose ap-south-1 and review IAM permissions
-```
-
-Delete stack resources after judging to avoid ongoing charges: `sam delete --stack-name YOUR_STACK --region ap-south-1`. Billing alerts are **not** hard spending caps.
-
----
-
-## Accessibility, Security & Privacy
-
-- **WCAG 2.2 AA practices:** Semantic landmarks, skip link, visible focus rings, keyboard-friendly controls, `aria-live` announcements, non-colour-only status badges (icon + text), reduced-motion respect, responsive mobile/tablet/desktop layout, and **Large text mode**.
-- **Security:** Server-side Pydantic validation, HMAC-signed visitor ownership & role-scoped coordinator tokens, SHA-256 hashed manage keys, idempotency keys, sliding-window rate limiting, CSP & security headers, payload caps (16 KB).
-- **Privacy:** Zero PII collected. No names, phones, emails, Aadhaar, addresses, or medical details.
-
----
-
-## Known Limitations
-
-- All venues and capacities are fictional; reservations hold indoor *waiting seats*, not government service appointments.
-- Single-item versioned queue state is partitioned by session/venue/date; a very high-volume live centre should shard by time window or use `TransactWriteItems`.
-- No real SMS/WhatsApp reminders, no real live venue check-in hardware, no production identity provider.
-- Live AWS cloud deployment (Lambda / API Gateway / DynamoDB cloud) has not yet been performed because no valid AWS cloud credentials were present in the build workspace.
-
----
-
-## AI Assistance Disclosure & Credits
-
-- **Solo Participant:** Anmol Patil (B.Tech CSE, graduating May 2027) — concept, project direction, hackathon registration, AWS Builder Center verification, review, video recording, and submission.
-- **AI Assistance:** OpenAI ChatGPT assisted with the initial v1 prototype; Google Antigravity (Gemini) assisted with the WarmWindow 2.0 full-stack refactor (FastAPI, React/TypeScript UI, DynamoDB Local verification, tests, documentation, and submission materials). See [`docs/hackathon/ai-disclosure.md`](docs/hackathon/ai-disclosure.md).
-- **Third-Party Credits:** [Boto3 / Botocore](https://github.com/boto/boto3) (Apache-2.0), [AWS DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html), [FastAPI](https://fastapi.tiangolo.com/) (MIT), [React](https://react.dev/) (MIT), [Lucide Icons](https://lucide.dev/) (ISC), [`qrcode`](https://github.com/soldair/node-qrcode) (MIT), [Open-Meteo](https://open-meteo.com/) (CC BY 4.0).
-- **Independence:** Completely independent student project. No Swiggy or Brandkrit Technologies code, data, or credentials are used.
-- **License:** MIT License (see [`LICENSE`](LICENSE)).
+- **Participant:** Anmol Patil (solo entry, final-year B.Tech CSE, May 2027).
+- **AI tools disclosed:** OpenAI ChatGPT assisted with the initial v1 prototype; Google Antigravity (Gemini) assisted with the WarmWindow 2.0 refactor, cleanup, tests, DynamoDB Local verification, and documentation. Details in [`docs/hackathon/ai-disclosure.md`](docs/hackathon/ai-disclosure.md). I am reviewing and verifying all code and flows myself before submission.
+- **Third-party credits:** [Boto3 / Botocore](https://github.com/boto/boto3) (Apache-2.0), [AWS DynamoDB Local](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBLocal.html), [FastAPI](https://fastapi.tiangolo.com/) (MIT), [React](https://react.dev/) (MIT), [Lucide Icons](https://lucide.dev/) (ISC), [`qrcode`](https://github.com/soldair/node-qrcode) (MIT), and live weather data by [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+- **Independence:** Completely independent student project. No employer code, data, or credentials are used.
+- **License:** MIT — see [`LICENSE`](LICENSE).
