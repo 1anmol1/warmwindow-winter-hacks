@@ -52,6 +52,8 @@ export function PassTicket({
   downloadLabel = 'Download ticket (SVG)',
 }: PassTicketProps) {
   const [qrUrl, setQrUrl] = useState<string>('')
+  const [qrSvg, setQrSvg] = useState<string>('')
+  const [isPrintTarget, setIsPrintTarget] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -74,24 +76,68 @@ export function PassTicket({
       .catch(() => {
         if (active) setQrUrl('')
       })
+    QRCode.toString(payload, {
+      type: 'svg',
+      margin: 1,
+      color: { dark: '#123B40', light: '#FFFFFF' },
+    })
+      .then((svgStr) => {
+        if (active) setQrSvg(svgStr)
+      })
+      .catch(() => {
+        if (active) setQrSvg('')
+      })
     return () => {
       active = false
     }
   }, [booking.ref, venueName, booking.slot, booking.seat_type])
 
+  function escapeXml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;')
+  }
+
   function downloadSvgTicket() {
-    const safeVenue = venueName.replace(/[<>&"]/g, '')
-    const slotText = booking.slot ? `${booking.slot} IST` : `Waitlist (from ${booking.earliest_arrival} IST)`
-    const seatText = `${booking.seat_type}${booking.with_companion ? ' + companion' : ''}`
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="250" viewBox="0 0 520 250">
-  <rect width="520" height="250" rx="16" fill="#F7F8F3" stroke="#164E52" stroke-width="4"/>
-  <rect x="0" y="0" width="520" height="58" rx="14" fill="#164E52"/>
-  <text x="26" y="36" fill="#F7F8F3" font-family="Georgia, serif" font-size="22" font-weight="700">WarmWindow — Indoor Waiting Pass</text>
-  <text x="26" y="96" fill="#466066" font-family="sans-serif" font-size="13" font-weight="600">ANONYMOUS REFERENCE (DEMO)</text>
-  <text x="26" y="130" fill="#123B40" font-family="monospace" font-size="30" font-weight="700">${booking.ref}</text>
-  <text x="26" y="162" fill="#183238" font-family="sans-serif" font-size="15" font-weight="600">${safeVenue}</text>
-  <text x="26" y="188" fill="#183238" font-family="sans-serif" font-size="14">Window: ${slotText} · Seat: ${seatText}</text>
-  <text x="26" y="214" fill="#7A4B0B" font-family="sans-serif" font-size="12">Status: ${statusLabel(booking.status)} · Prototype fictional venue (no personal data)</text>
+    const safeVenue = escapeXml(venueName)
+    const slotText = escapeXml(
+      booking.slot ? `${booking.slot} IST` : `Waitlist (from ${booking.earliest_arrival} IST)`,
+    )
+    const seatText = escapeXml(`${booking.seat_type}${booking.with_companion ? ' + companion' : ''}`)
+    const statusText = escapeXml(statusLabel(booking.status))
+    const safeRef = escapeXml(booking.ref)
+
+    // Embed the QR code directly as a nested vector <svg> so it stays razor-sharp offline.
+    let qrEmbedded = ''
+    if (qrSvg) {
+      const innerMatch = qrSvg.match(/viewBox="([^"]+)"[^>]*>([\s\S]*?)<\/svg>/i)
+      if (innerMatch) {
+        const [, viewBox, inner] = innerMatch
+        qrEmbedded = `<rect x="412" y="76" width="136" height="136" rx="10" fill="#FFFFFF" stroke="#CBD8D5" stroke-width="2"/>
+  <svg x="420" y="84" width="120" height="120" viewBox="${viewBox}">${inner}</svg>
+  <text x="480" y="228" text-anchor="middle" fill="#466066" font-family="sans-serif" font-size="11" font-weight="600">Scan demo pass QR</text>`
+      }
+    } else if (qrUrl) {
+      qrEmbedded = `<rect x="412" y="76" width="136" height="136" rx="10" fill="#FFFFFF" stroke="#CBD8D5" stroke-width="2"/>
+  <image x="420" y="84" width="120" height="120" href="${qrUrl}" />
+  <text x="480" y="228" text-anchor="middle" fill="#466066" font-family="sans-serif" font-size="11" font-weight="600">Scan demo pass QR</text>`
+    }
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="580" height="256" viewBox="0 0 580 256">
+  <rect width="580" height="256" rx="16" fill="#F7F8F3" stroke="#164E52" stroke-width="4"/>
+  <rect x="0" y="0" width="580" height="58" rx="14" fill="#164E52"/>
+  <rect x="0" y="40" width="580" height="18" fill="#164E52"/>
+  <text x="26" y="36" fill="#F7F8F3" font-family="Georgia, serif" font-size="21" font-weight="700">WarmWindow — Indoor Waiting Pass</text>
+  <text x="26" y="92" fill="#466066" font-family="sans-serif" font-size="12" font-weight="700">ANONYMOUS REFERENCE (DEMO)</text>
+  <text x="26" y="128" fill="#123B40" font-family="monospace" font-size="30" font-weight="700">${safeRef}</text>
+  <text x="26" y="160" fill="#183238" font-family="sans-serif" font-size="14" font-weight="700">${safeVenue}</text>
+  <text x="26" y="186" fill="#183238" font-family="sans-serif" font-size="13">Window: ${slotText}</text>
+  <text x="26" y="206" fill="#183238" font-family="sans-serif" font-size="13">Seat: ${seatText}</text>
+  <text x="26" y="232" fill="#7A4B0B" font-family="sans-serif" font-size="11.5" font-weight="600">Status: ${statusText} · Fictional demo venue (no personal data)</text>
+  ${qrEmbedded}
 </svg>`
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -102,8 +148,27 @@ export function PassTicket({
     URL.revokeObjectURL(url)
   }
 
+  function printOnlyPass() {
+    setIsPrintTarget(true)
+    document.body.classList.add('printing-pass')
+    const cleanup = () => {
+      document.body.classList.remove('printing-pass')
+      setIsPrintTarget(false)
+      window.removeEventListener('afterprint', cleanup)
+    }
+    window.addEventListener('afterprint', cleanup)
+    // Wait one tick so the print-target class is painted before opening print dialog.
+    window.setTimeout(() => {
+      window.print()
+      window.setTimeout(cleanup, 1000)
+    }, 50)
+  }
+
   return (
-    <div className="ticket" aria-label={`Anonymous reservation pass ${booking.ref}`}>
+    <div
+      className={`ticket ${isPrintTarget ? 'print-target' : ''}`}
+      aria-label={`Anonymous reservation pass ${booking.ref}`}
+    >
       <div className="stack-sm">
         <div className="inline-row">
           <StatusBadge status={booking.status} />
@@ -132,7 +197,7 @@ export function PassTicket({
           <button type="button" className="btn btn-secondary btn-sm" onClick={downloadSvgTicket}>
             <Download size={15} /> {downloadLabel}
           </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={printOnlyPass}>
             <Printer size={15} /> Print pass
           </button>
         </div>
